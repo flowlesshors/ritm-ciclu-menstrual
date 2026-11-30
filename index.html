@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ro">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#101012">
+    <title>Ritm — Jurnal de ciclu</title>
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="icon" type="image/png" href="/icon-192.png">
+    <link rel="apple-touch-icon" href="/icon-192.png">
+    <link rel="stylesheet" href="/style.css">
+  </head>
+  <body>
+    <div class="layout">
+      <aside class="sidebar">
+        <a href="#azi" class="brand"><span class="brand-mark" aria-hidden="true">◒</span><span>ritm<span class="brand-dot">.</span></span></a>
+        <button class="sidebar-menu" type="button" data-action="today-menu">Meniu</button>
+        <nav class="navigation" aria-label="Secțiunile aplicației">
+          <a href="#azi">Astăzi</a><a href="#calendar">Calendar</a><a href="#jurnal">Jurnal</a><a href="#istoric">Istoric</a><a href="#impreuna">Împreună</a><a href="#setari">Setări</a>
+        </nav>
+        <span class="storage-label">Jurnal de ciclu</span>
+      </aside>
+      <main id="page" tabindex="-1"></main>
+    </div>
+    <div id="status" role="status" class="status"></div>
+    <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+    <article id="report-print" aria-hidden="true"></article>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

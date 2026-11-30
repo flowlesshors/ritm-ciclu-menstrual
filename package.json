@@ -1,0 +1,6 @@
+{
+  "name": "ritm-web",
+  "private": true,
+  "type": "module",
+  "scripts": { "dev": "node server.mjs", "test": "node --test", "build": "node build-site.mjs", "build:pages": "node build-pages.mjs" }
+}

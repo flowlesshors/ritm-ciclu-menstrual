@@ -1,0 +1,186 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { applyPeriodDayEdits, describeDay, historyFor, periodEditLimit, recordedOn, suggestedPeriodEdits, toDay, toISO } from "./cycle.js";
+import { compareCycles, reportRows } from "./journal.js";
+import { sharedCalendar } from "./together.js";
+
+const record = (date, duration = 5) => {
+  const start = toDay(date);
+  return { id: date, start, end: duration === null ? null : start + duration - 1 };
+};
+
+test("civil dates reject invalid calendar days and round-trip across years", () => {
+  assert.equal(toDay("2026-02-30"), null);
+  assert.equal(toISO(toDay("2026-12-31") + 1), "2027-01-01");
+});
+
+test("starts with a reported length or one measured interval and refines the prediction from history", () => {
+  const records = ["2026-09-20", "2026-10-18", "2026-11-15"].map((day) => record(day));
+  const today = toDay("2026-11-28");
+  const initialDefault = historyFor(records.slice(-1), today).forecast;
+  assert.equal(initialDefault.assumedCycleLength, true);
+  assert.equal(toISO(initialDefault.center), "2026-12-13");
+  const initial = historyFor(records.slice(-1), today, 29).forecast;
+  assert.equal(initial.usingProfile, true);
+  assert.equal(toISO(initial.center), "2026-12-14");
+  assert.equal(historyFor(records.slice(1), today).forecast.limited, true);
+  const insights = historyFor(records, today);
+  assert.equal(insights.typical, 28);
+  assert.equal(toISO(insights.forecast.from), "2026-12-11");
+  assert.equal(toISO(insights.forecast.to), "2026-12-15");
+  assert.equal(describeDay(records, insights, today, false), null);
+  assert.equal(describeDay(records, insights, today, true).type, "fertile");
+  assert.equal(describeDay(records, insights, toDay("2026-11-29"), true).type, "ovulation");
+  assert.equal(describeDay(records, insights, records[2].start, true).type, "recorded");
+});
+
+test("provides an initial, clearly limited estimate after the first period is recorded", () => {
+  const start = toDay("2026-11-15");
+  const records = [{ id: "first", start, end: start + 4 }];
+  const insights = historyFor(records, toDay("2026-11-20"));
+  const forecast = insights.forecast;
+
+  assert.equal(forecast.assumedCycleLength, true);
+  assert.equal(forecast.limited, true);
+  assert.equal(toISO(forecast.center), "2026-12-13");
+  assert.equal(toISO(forecast.from), "2026-12-08");
+  assert.equal(toISO(forecast.to), "2026-12-18");
+  assert.equal(toISO(forecast.fertility.ovulation), "2026-11-29");
+  assert.equal(toISO(forecast.fertility.from), "2026-11-24");
+  assert.equal(toISO(forecast.fertility.to), "2026-11-29");
+  assert.equal(describeDay(records, insights, toDay("2026-11-29"), true).type, "ovulation");
+  assert.equal(describeDay(records, insights, toDay("2026-11-24"), true).type, "fertile");
+});
+
+test("does not invent an end date and withholds expired predictions", () => {
+  const records = [record("2026-09-20"), record("2026-10-18"), record("2026-11-15", null)];
+  const today = toDay("2026-11-28");
+  assert.equal(recordedOn(records, records[2].start + 1), undefined);
+  assert.equal(toISO(historyFor(records, today).forecast.fertility.ovulation), "2026-11-29");
+  assert.equal(historyFor(records, toDay("2026-12-16")).reason, "expired");
+});
+
+test("widens the possible start range when measured intervals vary substantially", () => {
+  const records = [record("2026-08-07"), record("2026-09-03"), record("2026-10-01"), record("2026-11-27", null)];
+  const insights = historyFor(records, toDay("2026-11-28"));
+  assert.equal(toISO(insights.forecast.center), "2026-12-25");
+  assert.equal(toISO(insights.forecast.from), "2026-12-22");
+  assert.equal(toISO(insights.forecast.to), "2027-01-25");
+  assert.equal(insights.forecast.limited, true);
+  assert.equal(toISO(insights.forecast.fertility.ovulation), "2026-12-11");
+  assert.equal(insights.forecast.fertility.from, null);
+  assert.equal(describeDay(records, insights, toDay("2026-12-11"), true).type, "ovulation");
+  assert.equal(describeDay(records, insights, toDay("2026-12-25"), true).center, true);
+});
+
+test("can edit a single day inside a recorded period without creating a false cycle", () => {
+  const records = [record("2026-02-02"), record("2026-03-02", null)];
+  const gap = toDay("2026-02-04");
+  const next = applyPeriodDayEdits(records, new Map([[gap, false]]), () => "new");
+  assert.equal(next.length, 2);
+  assert.equal(next[0].id, records[0].id);
+  assert.equal(recordedOn(next, gap), undefined);
+  assert.equal(historyFor(next, toDay("2026-03-03")).usualBleeding, 4);
+  const restored = applyPeriodDayEdits(next, new Map([[gap, true]]), () => "new");
+  assert.equal(recordedOn(restored, gap)?.id, records[0].id);
+});
+
+test("groups additions across a year boundary and preserves untouched records", () => {
+  const singleton = record("2026-01-20", null);
+  const first = toDay("2025-12-31");
+  const second = toDay("2026-01-01");
+  const next = applyPeriodDayEdits([singleton], new Map([[second, true], [first, true]]), () => "new");
+  assert.deepEqual(next[0], { id: "new", start: first, end: second, excluded: [] });
+  assert.equal(next[1], singleton);
+  const updated = applyPeriodDayEdits(next, new Map([[first, false], [second, false]]), () => "unused");
+  assert.deepEqual(updated, [singleton]);
+});
+
+test("proposes the start and the next four days across a month boundary", () => {
+  const today = toDay("2026-11-28");
+  const edits = suggestedPeriodEdits([], today);
+  assert.deepEqual([...edits.keys()].map(toISO), [
+    "2026-11-28", "2026-11-29", "2026-11-30", "2026-12-01", "2026-12-02",
+  ]);
+  assert.equal(periodEditLimit([], today), today);
+  assert.equal(periodEditLimit([], today, today), today + 4);
+
+  const periods = applyPeriodDayEdits([], edits, () => "new", today);
+  const insights = historyFor(periods, today);
+  assert.equal(describeDay(periods, insights, today, false).type, "recorded");
+  assert.equal(describeDay(periods, insights, today + 4, false).type, "continuation");
+  assert.equal(describeDay(periods, insights, today + 5, false), null);
+  assert.equal(insights.usualBleeding, null);
+});
+
+test("keeps adjusted suggestions in one period and extends existing starts", () => {
+  const today = toDay("2026-11-28");
+  const previous = record("2026-11-28", null);
+  const edits = suggestedPeriodEdits([previous], today);
+  assert.equal(edits.size, 4);
+  const extended = applyPeriodDayEdits([previous], edits, () => "unused", today);
+  assert.equal(extended[0].id, previous.id);
+  assert.equal(extended[0].end, today + 4);
+
+  edits.delete(today + 1);
+  const adjustedExtension = applyPeriodDayEdits([previous], edits, () => "unused", today);
+  assert.equal(adjustedExtension.length, 1);
+  assert.equal(adjustedExtension[0].id, previous.id);
+  assert.deepEqual(adjustedExtension[0].excluded, [today + 1]);
+
+  const adjusted = suggestedPeriodEdits([], today);
+  adjusted.delete(today + 2);
+  const periods = applyPeriodDayEdits([], adjusted, () => "new", today);
+  assert.equal(periods.length, 1);
+  assert.deepEqual(periods[0].excluded, [today + 2]);
+  assert.equal(recordedOn(periods, today + 2), undefined);
+  assert.equal(periodEditLimit(periods, today), today + 4);
+});
+
+test("excludes the selected completed interval only from the forecast and keeps the choice after editing", () => {
+  const first = record("2026-08-07");
+  const outlier = { ...record("2026-09-04"), omitFromForecast: true };
+  const records = [first, outlier, record("2026-10-26"), record("2026-11-23")];
+  const today = toDay("2026-11-28");
+  const changed = applyPeriodDayEdits(records, new Map([[outlier.start + 2, false]]), () => "unused");
+  const { lengths, forecast, omittedCount } = historyFor(changed, today);
+  assert.deepEqual(lengths, [28, 52, 28]);
+  assert.equal(omittedCount, 1);
+  assert.equal(forecast.measuredCount, 2);
+  assert.equal(forecast.shortest, 28);
+  assert.equal(forecast.longest, 28);
+  assert.equal(toISO(forecast.center), "2026-12-21");
+});
+
+test("compares only cycles with symptom observations, keeping explicit absence distinct from missing data", () => {
+  const periods = ["2026-09-04", "2026-10-02", "2026-10-30"].map((date) => record(date));
+  const journal = {
+    "2026-09-05": { symptoms: ["Crampe"] },
+    "2026-10-03": { noSymptoms: true, symptoms: [] },
+    "2026-10-31": { notes: "Notiță privată", symptoms: [] },
+  };
+  const result = compareCycles(periods, journal, "Crampe", toDay("2026-11-01"));
+  assert.equal(result.reviewed, 2);
+  assert.equal(result.matching, 1);
+  assert.deepEqual(result.matchedDays, [2]);
+  assert.deepEqual(result.rows.map(({ days }) => days.get(2)), ["match", "checked", undefined]);
+});
+
+test("reports and sharing expose only the fields and dates selected by the user", () => {
+  const today = toDay("2026-11-28");
+  const privateEntry = { symptoms: ["Crampe", "Oboseală"], pain: 5, impact: "Mult", notes: "Notiță privată" };
+  const current = {
+    periods: [record("2026-10-31"), record("2026-11-28")],
+    journal: { "2026-11-28": privateEntry },
+    preferences: { fertility: true },
+  };
+  const rows = reportRows(current, { from: today, to: today, periods: true, selected: ["Crampe"], pain: false, impact: true });
+  assert.deepEqual(rows.bleeding, [{ first: today, last: today, days: 1, complete: false }]);
+  assert.deepEqual(rows.observations, [{ date: "2026-11-28", symptoms: ["Crampe"], intensity: null, effect: "Mult" }]);
+  const insights = historyFor(current.periods, today);
+  const calendar = sharedCalendar(current, insights, { periods: true, forecast: false, fertility: false });
+  assert.equal(calendar.days.at(-1), "2026-11-28");
+  assert.equal(calendar.forecast, null);
+  assert.equal(calendar.fertility, null);
+  assert.equal(Object.hasOwn(calendar, "journal"), false);
+});
