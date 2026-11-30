@@ -28,7 +28,8 @@
   --ovulation-line: #378672;
   --fertile-bg: #dcece4;
   --fertile-line: #6cb5a5;
-  --phase-bg: #eeebe1;
+  --follicular-bg: #dcebe1;
+  --luteal-bg: #ebe2f4;
   --phase-line: #8c83c2;
   --danger: #924334;
   --danger-ink: #fff;
@@ -107,7 +108,8 @@
   --ovulation-ink: #c9f7e8;
   --ovulation-line: #74c4af;
   --fertile-bg: #273c3d;
-  --phase-bg: #33374b;
+  --follicular-bg: #29433b;
+  --luteal-bg: #40344b;
   --danger: #ffb6a5;
   --danger-ink: #3e2321;
 }
@@ -217,7 +219,8 @@ button:disabled { cursor: default; opacity: .52; filter: none; }
 .forecast-center { background: var(--forecast-center-bg); color: var(--period-ink); border: 2px dotted var(--forecast-center-line); font-weight: 700; }
 .ovulation { background: var(--ovulation-bg); color: var(--ovulation-ink); border: 2px solid var(--ovulation-line); border-radius: 12px; font-weight: 720; }
 .fertile { background: var(--fertile-bg); color: var(--ovulation-ink); }
-.phase { background: var(--phase-bg); }
+.follicular { background: var(--follicular-bg); }
+.luteal { background: var(--luteal-bg); }
 [aria-current="date"] { box-shadow: inset 0 0 0 2px var(--accent); }
 .dot { position: absolute; width: 4px; height: 4px; border-radius: 50%; background: var(--accent); bottom: 5px; left: calc(50% - 2px); }
 .legend { display: flex; flex-wrap: wrap; gap: 7px 14px; margin-top: 17px; font-size: 12px; }
@@ -303,6 +306,11 @@ body:has(.registration-dialog[open]) { overflow: hidden; }
 .registration-toolbar {
   padding: 5px 14px 10px;
   border-bottom: 1px solid var(--border);
+}
+
+.registration-start {
+  width: min(100%, 280px);
+  margin: 0 auto 9px;
 }
 
 .registration-period {

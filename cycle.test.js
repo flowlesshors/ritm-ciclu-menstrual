@@ -52,6 +52,19 @@ test("provides an initial, clearly limited estimate after the first period is re
   assert.equal(describeDay(records, insights, toDay("2026-11-24"), true).type, "fertile");
 });
 
+test("labels recorded bleeding, both cycle phases, ovulation, and the next-period estimate distinctly", () => {
+  const start = toDay("2026-11-15");
+  const records = [{ id: "first", start, end: start + 4 }];
+  const insights = historyFor(records, toDay("2026-11-20"));
+
+  assert.equal(describeDay(records, insights, toDay("2026-11-17"), true).type, "recorded");
+  assert.equal(describeDay(records, insights, toDay("2026-11-23"), true).type, "follicular");
+  assert.equal(describeDay(records, insights, toDay("2026-11-29"), true).type, "ovulation");
+  assert.equal(describeDay(records, insights, toDay("2026-11-30"), true).type, "luteal");
+  assert.equal(describeDay(records, insights, toDay("2026-12-08"), true).type, "forecast");
+  assert.match(describeDay(records, insights, toDay("2026-12-08"), true).label, /Început posibil/);
+});
+
 test("does not invent an end date and withholds expired predictions", () => {
   const records = [record("2026-09-20"), record("2026-10-18"), record("2026-11-15", null)];
   const today = toDay("2026-11-28");

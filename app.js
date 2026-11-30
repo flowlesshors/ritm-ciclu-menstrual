@@ -201,7 +201,7 @@ function ringRange(insights) {
 
 const todayTone = {
   recorded: "recorded", continuation: "estimate", forecast: "estimate",
-  ovulation: "fertility", fertile: "fertility", phase: "phase",
+  ovulation: "fertility", fertile: "fertility", follicular: "phase", luteal: "gold",
 };
 
 function todayIcon(name) {
@@ -222,7 +222,8 @@ function renderCycleWheel(current, insights) {
   const date = formatDay(day, { day: "numeric", month: "long" });
   const phases = {
     recorded: "Menstruație", continuation: "Menstruație", forecast: "Menstruație",
-    ovulation: "Ovulație", fertile: "Fereastră fertilă", phase: info?.label.split(" ").slice(0, 2).join(" "),
+    ovulation: "Ovulație", fertile: "Fereastră fertilă",
+    follicular: "Fază foliculară", luteal: "Fază luteală",
   };
   const remaining = insights.forecast ? insights.forecast.center - day : null;
   const title = phases[info?.type] || (range ? "Ciclul tău" : "Primul ciclu");
@@ -391,7 +392,7 @@ function renderCalendar(current, insights) {
   const fertility = current.preferences.fertility ? insights.forecast?.fertility : null;
   const hasContinuation = current.periods.some(({ start, end }) => (end ?? start) > today &&
     (end ?? start) >= months[0].start && start < months.at(-1).end);
-  const legend = `<div class="legend"><span><i class="recorded"></i>Menstruație înregistrată</span>${hasContinuation ? '<span><i class="continuation"></i>Continuare estimată</span>' : ""}${insights.forecast ? '<span><i class="forecast"></i>Început posibil</span><span><i class="forecast-center"></i>Data centrală estimată</span>' : ""}${fertility ? '<span><i class="ovulation"></i>Ovulație estimată</span>' : ""}${fertility?.from != null ? '<span><i class="fertile"></i>Fereastră fertilă estimată</span><span><i class="phase"></i>Fază estimată</span>' : ""}${calendarSymptom ? `<span><i class="symptom-key"></i>${calendarSymptom}</span>` : ""}</div>`;
+  const legend = `<div class="legend"><span><i class="recorded"></i>Menstruație înregistrată</span>${hasContinuation ? '<span><i class="continuation"></i>Continuare estimată</span>' : ""}${insights.forecast ? '<span><i class="forecast"></i>Început posibil</span><span><i class="forecast-center"></i>Data centrală estimată</span>' : ""}${fertility ? '<span><i class="follicular"></i>Fază foliculară estimată</span><span><i class="ovulation"></i>Ovulație estimată</span><span><i class="luteal"></i>Fază luteală estimată</span>' : ""}${fertility?.from != null ? '<span><i class="fertile"></i>Fereastră fertilă estimată</span>' : ""}${calendarSymptom ? `<span><i class="symptom-key"></i>${calendarSymptom}</span>` : ""}</div>`;
   return `
     ${heading("Calendar")}
     ${renderCalendarForecast(current, insights)}
@@ -621,7 +622,7 @@ function showDay(day) {
   const periodAction = preview ? "" : record ?
     `<button type="button" class="button secondary" data-action="edit-calendar" data-day="${day}">Modifică zilele menstruației</button>` :
     day <= today ? `<button type="button" class="button secondary" data-action="add-period" data-day="${day}">Înregistrează menstruația</button>` : "";
-  const estimateAction = info && ["forecast", "ovulation", "fertile", "phase"].includes(info.type)
+  const estimateAction = info && ["forecast", "ovulation", "fertile", "follicular", "luteal"].includes(info.type)
     ? '<button type="button" class="text-action" data-action="forecast-basis">Cum s-a calculat?</button>' : "";
   openDialog(formatDay(day, { dateStyle: "full" }), `
     <div class="day-status"><p>${info?.label ?? "Nicio menstruație înregistrată"}</p>${estimateAction}</div>
@@ -672,6 +673,7 @@ function renderRegistration({ reveal = false, focus = "" } = {}) {
       <button type="button" class="arrow" data-action="close" aria-label="Închide">×</button>
     </div>
     <div class="registration-toolbar">
+      ${edit ? "" : `<label class="field registration-start">Data începerii menstruației<input type="date" data-action="registration-start" max="${toISO(today)}" value="${toISO(registration.day)}"></label>`}
       <div class="registration-period">
         <button type="button" class="arrow" data-action="registration-previous" aria-label="${annual ? "Anul anterior" : "Luna anterioară"}" ${canRetreat ? "" : "disabled"}>‹</button>
         <h3 id="registration-period" tabindex="-1" aria-live="polite">${annual ? year : formatDay(anchorMonth.start, { month: "long", year: "numeric" })}</h3>
@@ -751,6 +753,29 @@ function selectRegistrationDay(day) {
   registration.day = day;
   registration.error = "";
   renderRegistration({ focus: `[data-day="${day}"]` });
+}
+
+function setRegistrationStart(value) {
+  const day = toDay(value);
+  if (day === null || day > today) {
+    registration.edits.clear();
+    registration.suggestedStart = null;
+    registration.error = "Alege o dată de început validă, cel târziu astăzi.";
+    renderRegistration();
+    return;
+  }
+  if (recordedOn(data.periods, day)) {
+    registration.edits.clear();
+    registration.suggestedStart = null;
+    registration.day = day;
+    registration.error = "Această zi face deja parte dintr-o menstruație înregistrată. Editează zilele din calendar.";
+    renderRegistration({ reveal: true });
+    return;
+  }
+  registration.day = day;
+  registration.error = "";
+  suggestRegistrationPeriod(day);
+  renderRegistration({ reveal: true, focus: '[data-action="save-period-selection"]' });
 }
 
 function resetRegistrationSelection() {
@@ -986,7 +1011,9 @@ document.addEventListener("submit", async (event) => {
 
 document.addEventListener("change", (event) => {
   const control = event.target;
-  if (control.form?.id === "report-form") {
+  if (control.dataset.action === "registration-start" && registration) {
+    setRegistrationStart(control.value);
+  } else if (control.form?.id === "report-form") {
     previewReport();
   } else if (control.id === "calendar-symptom" && (!control.value || symptoms.includes(control.value))) {
     calendarSymptom = control.value;

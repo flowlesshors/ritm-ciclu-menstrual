@@ -176,5 +176,7 @@ export function describeDay(records, insights, day, showFertility) {
   if (fertility?.from == null) return null;
   const { from, to, ovulation } = fertility;
   if (day >= from && day <= to) return { type: "fertile", label: "Fereastră fertilă estimată" };
-  return { type: "phase", label: day < ovulation ? "Fază foliculară estimată" : "Fază luteală estimată" };
+  return day < ovulation
+    ? { type: "follicular", label: "Fază foliculară estimată" }
+    : { type: "luteal", label: "Fază luteală estimată" };
 }
