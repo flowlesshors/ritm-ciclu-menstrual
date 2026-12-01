@@ -29,6 +29,10 @@ export function formatDay(day, options = { day: "numeric", month: "short" }) {
   return dayFormatters.get(key).format(day * dayMs);
 }
 
+export function formatForecastDate(day) {
+  return formatDay(day, { day: "numeric", month: "long", year: "numeric" });
+}
+
 function average(values) {
   return values.length ? Math.round(values.reduce((sum, value) => sum + value, 0) / values.length) : null;
 }
@@ -132,6 +136,22 @@ export function periodEditLimit(records, today, suggestedStart, periodDays = sug
     (limit, { start, end }) => Math.max(limit, end ?? start, start <= today ? start + periodDays - 1 : start),
     Math.max(today, suggestedEnd),
   );
+}
+
+export function registrationCanAdvance({ annual, editing, year, monthStart, monthEnd, limit }) {
+  if (editing) return annual ? year < 9999 : monthStart < toDay("9999-12-01");
+  return annual ? year < Number(toISO(limit).slice(0, 4)) : monthEnd <= limit;
+}
+
+export function rangeBandClasses(prefix, active, previousActive, nextActive, column, hasPreviousCell, hasNextCell) {
+  if (!active) return "";
+  const left = previousActive
+    ? hasPreviousCell && column > 0 ? "join-left" : "clip-left"
+    : "start";
+  const right = nextActive
+    ? hasNextCell && column < 6 ? "join-right" : "clip-right"
+    : "end";
+  return `${prefix}-band ${prefix}-${left} ${prefix}-${right}`;
 }
 
 export function applyPeriodDayEdits(records, edits, makeId, suggestedStart = null, periodDays = suggestedPeriodDays) {

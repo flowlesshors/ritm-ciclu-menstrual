@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyPeriodDayEdits, describeDay, historyFor, periodEditLimit, recordedOn, suggestedPeriodEdits, toDay, toISO } from "./cycle.js";
+import { applyPeriodDayEdits, describeDay, formatForecastDate, historyFor, periodEditLimit, rangeBandClasses, recordedOn, registrationCanAdvance, suggestedPeriodEdits, toDay, toISO } from "./cycle.js";
 import { compareCycles, journalFields, readJournalEntry, reportRows } from "./journal.js";
 import { sharedCalendar } from "./together.js";
 
@@ -12,6 +12,62 @@ const record = (date, duration = 5) => {
 test("civil dates reject invalid calendar days and round-trip across years", () => {
   assert.equal(toDay("2026-02-30"), null);
   assert.equal(toISO(toDay("2026-12-31") + 1), "2027-01-01");
+});
+
+test("formats the next-period estimate with its exact day, month, and year", () => {
+  assert.equal(formatForecastDate(toDay("2026-12-28")), "28 decembrie 2026");
+  assert.equal(formatForecastDate(toDay("2027-01-05")), "5 ianuarie 2027");
+});
+
+test("period editing can browse future months and years without extending selectable dates", () => {
+  const today = toDay("2026-12-01");
+  const limit = periodEditLimit([], today, undefined, 5);
+  const januaryStart = toDay("2027-01-01");
+  const januaryEnd = toDay("2027-01-31");
+
+  assert.ok(januaryStart > limit);
+  assert.equal(registrationCanAdvance({
+    annual: true, editing: true, year: 2026, monthStart: januaryStart, monthEnd: januaryEnd, limit,
+  }), true);
+  assert.equal(registrationCanAdvance({
+    annual: false, editing: true, year: 2027, monthStart: januaryStart, monthEnd: januaryEnd, limit,
+  }), true);
+  assert.equal(registrationCanAdvance({
+    annual: true, editing: false, year: 2026, monthStart: today, monthEnd: limit, limit,
+  }), false);
+  assert.equal(registrationCanAdvance({
+    annual: false, editing: false, year: 2027, monthStart: januaryStart, monthEnd: januaryEnd, limit,
+  }), false);
+});
+
+test("calendar range bands stay continuous across weeks and clip at month boundaries", () => {
+  const bandInMonth = (prefix, date, rangeStart, rangeEnd, monthStart, monthEnd) => {
+    const day = toDay(date);
+    const first = toDay(monthStart);
+    const last = toDay(monthEnd);
+    const column = ((new Date(first * 86_400_000).getUTCDay() + 6) % 7 + day - first) % 7;
+    return rangeBandClasses(prefix, day >= toDay(rangeStart) && day <= toDay(rangeEnd),
+      day > toDay(rangeStart), day < toDay(rangeEnd), column, day > first, day < last);
+  };
+  const bleedingStart = "2026-01-30";
+  const bleedingEnd = "2026-02-03";
+  assert.equal(bandInMonth("bleeding", bleedingStart, bleedingStart, bleedingEnd, "2026-01-01", "2026-01-31"),
+    "bleeding-band bleeding-start bleeding-join-right");
+  assert.equal(bandInMonth("bleeding", "2026-01-31", bleedingStart, bleedingEnd, "2026-01-01", "2026-01-31"),
+    "bleeding-band bleeding-join-left bleeding-clip-right");
+  assert.equal(bandInMonth("bleeding", "2026-02-01", bleedingStart, bleedingEnd, "2026-02-01", "2026-02-28"),
+    "bleeding-band bleeding-clip-left bleeding-clip-right");
+  assert.equal(bandInMonth("bleeding", bleedingEnd, bleedingStart, bleedingEnd, "2026-02-01", "2026-02-28"),
+    "bleeding-band bleeding-join-left bleeding-end");
+
+  const fertileStart = "2026-12-27";
+  const fertileEnd = "2027-01-02";
+  assert.equal(bandInMonth("fertile", fertileStart, fertileStart, fertileEnd, "2026-12-01", "2026-12-31"),
+    "fertile-band fertile-start fertile-clip-right");
+  assert.equal(bandInMonth("fertile", "2027-01-01", fertileStart, fertileEnd, "2027-01-01", "2027-01-31"),
+    "fertile-band fertile-clip-left fertile-join-right");
+  assert.equal(bandInMonth("fertile", fertileEnd, fertileStart, fertileEnd, "2027-01-01", "2027-01-31"),
+    "fertile-band fertile-join-left fertile-end");
 });
 
 test("starts with a reported length or one measured interval and refines the prediction from history", () => {

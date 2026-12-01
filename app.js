@@ -1,4 +1,4 @@
-import { applyPeriodDayEdits, describeDay, formatDay, historyFor, localToday, periodEditLimit, recordedOn, suggestedPeriodEdits, toDay, toISO, validCycleLength } from "./cycle.js";
+import { applyPeriodDayEdits, describeDay, formatDay, formatForecastDate, historyFor, localToday, periodEditLimit, rangeBandClasses, recordedOn, registrationCanAdvance, suggestedPeriodEdits, toDay, toISO, validCycleLength } from "./cycle.js";
 import { compareCycles, escapeHtml as escape, journalFields, journalSections, readJournalEntry, reportRows, shortcutFields, shortcutsFor, symptoms } from "./journal.js";
 import { createTogether } from "./together.js";
 import { mountTodayCharts } from "./today-chart.js";
@@ -17,6 +17,7 @@ const defaults = () => ({
 });
 const weekdays = ["Lu", "Ma", "Mi", "Jo", "Vi", "Sâ", "Du"];
 const calendarSteps = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
+const bleedingTypes = new Set(["recorded", "continuation", "forecast-period"]);
 const page = document.querySelector("#page");
 const dialog = document.querySelector("#dialog");
 const status = document.querySelector("#status");
@@ -184,8 +185,9 @@ function renderForecast(current, insights) {
   const daysToRange = forecast.from - today;
   const remind = current.preferences.reminder && daysToRange >= 0 && daysToRange <= 3;
   const fertility = current.preferences.fertility ? forecast.fertility : null;
+  const forecastDate = formatForecastDate(forecast.center);
   return `
-    <button class="forecast-date" type="button" data-action="forecast-basis" aria-label="${formatDay(forecast.center)}. Cum s-a calculat?">${formatDay(forecast.center, { day: "numeric", month: "long" })}</button>
+    <button class="forecast-date" type="button" data-action="forecast-basis" aria-label="${forecastDate}. Cum s-a calculat?">${forecastDate}</button>
     <dl class="forecast-facts">
       <div><dt>Interval estimat</dt><dd>${forecastRange(forecast.from, forecast.to)}</dd></div>
       ${fertility ? `<div><dt>Ovulație estimată</dt><dd>${formatDay(fertility.ovulation)}</dd></div>` : ""}
@@ -250,7 +252,7 @@ function renderCycleWheel(current, insights) {
     ovulation: "Ovulație", fertile: "Fereastră fertilă",
     follicular: "Fază foliculară", luteal: "Fază luteală",
   };
-  const remaining = insights.forecast ? insights.forecast.center - day : null;
+  const forecastDate = insights.forecast ? formatForecastDate(insights.forecast.center) : null;
   const title = phases[info?.type] || (range ? "Ciclul tău" : "Primul ciclu");
   const scope = info && info.type !== "recorded" ? " · estimare" : "";
   const tones = Array.from({ length: end - start + 1 }, (_, index) => {
@@ -261,7 +263,7 @@ function renderCycleWheel(current, insights) {
     <span class="wheel-face">
       <span class="today-kicker">${range ? `Ziua ${day - insights.last.start + 1}${scope}` : "Calendar menstrual"}</span>
       <strong class="wheel-phase">${title}</strong>
-      ${remaining !== null ? `<small>${remaining < 0 ? "Întârziere față de data centrală" : "Următoarea menstruație"}</small><span class="wheel-count">${remaining === 0 ? "Astăzi" : remaining < 0 ? `<b>${Math.abs(remaining)}</b> ${Math.abs(remaining) === 1 ? "zi" : "zile"}` : `<b>${remaining}</b> ${remaining === 1 ? "zi" : "zile"}`}</span>`
+      ${forecastDate ? `<small>Următoarea menstruație estimată</small><span class="wheel-count">${forecastDate}</span>`
         : `<small>${range ? "Estimare indisponibilă" : "Când a început menstruația?"}</small>`}
     </span>`;
   return `<div class="cycle-wheel" id="cycle-wheel">
@@ -334,7 +336,7 @@ function renderToday(current, insights) {
       <div class="today-details">
         ${renderTodayWeek(current, insights)}
         ${insights.last ? `<section class="today-forecast" aria-labelledby="today-forecast-title">
-          <h2 id="today-forecast-title">Următoarea menstruație</h2>
+          <h2 id="today-forecast-title">Următoarea menstruație estimată</h2>
           ${renderForecast(current, insights)}
         </section>` : ""}
         ${insights.last ? `<section class="today-metrics paper" aria-label="Rezumatul ciclului">
@@ -430,25 +432,37 @@ function renderMonthGrid(current, insights, { start, end, offset }, selection = 
         const center = (info?.center || info?.type === "forecast-period" && info.start === info.forecastCenter) && edit == null ? "forecast-center" : "";
         const phase = !selection && info?.phase ? `phase-${info.phase}` : "";
         const fertileOverlay = !selection && info?.fertile && info.type === "fertile" ? "fertile-overlap" : "";
-        const band = !selection && type === "recorded"
-          ? [index > 0 && (index + offset) % 7 !== 0 && recordedOn(current.periods, day - 1) ? "band-from" : "",
-            day + 1 < end && day < today && (index + offset) % 7 !== 6 && recordedOn(current.periods, day + 1) ? "band-to" : ""].join(" ")
+        const column = (index + offset) % 7;
+        const isBleedingDay = (candidate) => bleedingTypes.has(
+          describeDay(current.periods, insights, candidate, current.preferences.fertility)?.type,
+        );
+        const isFertileDay = (candidate) => describeDay(
+          current.periods, insights, candidate, current.preferences.fertility,
+        )?.fertile;
+        const band = (prefix, active, neighborIsActive) => !selection && active
+          ? rangeBandClasses(
+            prefix, true, neighborIsActive(day - 1), neighborIsActive(day + 1), column,
+            index > 0, index + 1 < end - start,
+          )
           : "";
+        const bleedingBand = band("bleeding", bleedingTypes.has(info?.type), isBleedingDay);
+        const fertileBand = band("fertile", Boolean(info?.fertile), isFertileDay);
         const markedLabel = day > today ? "Continuare estimată, marcată pentru salvare" : "Zi marcată pentru salvare";
         const dayDescription = edit === true ? markedLabel : edit === false ? "Zi scoasă din selecție" : info?.label;
         const label = [formatDay(day, { dateStyle: "full" }), dayDescription, info?.cycleDay ? `ziua ${info.cycleDay} a ciclului` : "", info?.fertile ? "în fereastra fertilă estimată" : "", matches ? calendarSymptom : hasJournal ? "notiță în jurnal" : ""].filter(Boolean).join(", ");
         const focus = selection ? `tabindex="-1" aria-pressed="${selected}"` : roving ? `tabindex="${day === viewedDay ? 0 : -1}"` : "";
-        return `<button type="button" class="month-day ${type} ${center} ${phase} ${fertileOverlay} ${band} ${matches ? "symptom-match" : ""}" data-action="${action}" data-day="${day}" ${day === today ? 'aria-current="date"' : ""} ${focus} ${selection && day > selection.limit ? "disabled" : ""} aria-label="${escape(label)}">${index + 1}${hasJournal ? '<i class="dot" aria-hidden="true"></i>' : ""}</button>`;
+        return `<button type="button" class="month-day ${type} ${center} ${phase} ${fertileOverlay} ${bleedingBand} ${fertileBand} ${matches ? "symptom-match" : ""}" data-action="${action}" data-day="${day}" ${day === today ? 'aria-current="date"' : ""} ${focus} ${selection && day > selection.limit ? "disabled" : ""} aria-label="${escape(label)}">${index + 1}${hasJournal ? '<i class="dot" aria-hidden="true"></i>' : ""}</button>`;
       }).join("")}</div>`;
 }
 
 function renderCalendarForecast(current, { forecast, reason }) {
   if (!forecast) return `<section class="paper calendar-forecast"><h2>Estimările ciclului</h2><p class="muted">${forecastHint(reason)}</p></section>`;
   const fertility = current.preferences.fertility ? forecast.fertility : null;
+  const forecastDate = formatForecastDate(forecast.center);
   return `<section class="paper calendar-forecast" aria-label="Estimările ciclului">
       <div class="calendar-forecast-grid">
-        <div><p class="eyebrow">Următoarea menstruație</p>
-          <button class="forecast-jump" type="button" data-action="forecast-basis" aria-label="${formatDay(forecast.center)}. Cum s-a calculat?">${formatDay(forecast.center, { day: "numeric", month: "long" })}</button>
+        <div><p class="eyebrow">Următoarea menstruație estimată</p>
+          <button class="forecast-jump" type="button" data-action="forecast-basis" aria-label="${forecastDate}. Cum s-a calculat?">${forecastDate}</button>
           <p>Interval orientativ de început ${forecastRange(forecast.from, forecast.to)}</p>
           <p>Durată orientativă ${forecast.bleedingDays} ${forecast.bleedingDays === 1 ? "zi" : "zile"}</p>
         </div>
@@ -804,14 +818,16 @@ function renderRegistration({ reveal = false, focus = "" } = {}) {
   const annual = registration.mode === "year";
   const anchorISO = toISO(anchorMonth.start);
   const year = anchorISO.slice(0, 4);
+  const { edit, edits, error, suggestedStart } = registration;
   const limit = periodEditLimit(data.periods, today, registration.suggestedStart, usualBleedingDays());
-  const canAdvance = annual ? year < toISO(limit).slice(0, 4) : anchorMonth.end <= limit;
+  const canAdvance = registrationCanAdvance({
+    annual, editing: edit, year: Number(year), monthStart: anchorMonth.start, monthEnd: anchorMonth.end, limit,
+  });
   const canRetreat = annual ? year > "0001" : anchorISO > "0001-01-01";
   const months = annual
     ? Array.from({ length: 12 }, (_, index) => monthDates(toDay(`${year}-${String(index + 1).padStart(2, "0")}-01`)))
     : [anchorMonth];
   const insights = insightsFor(data);
-  const { edit, edits, error, suggestedStart } = registration;
   const instructions = !edit && suggestedStart === null && !edits.size
     ? "Alege prima zi. Următoarele patru se marchează automat."
     : "Atinge fiecare zi pe care vrei s-o adaugi sau s-o scoți.";
@@ -882,7 +898,8 @@ function shiftRegistration(amount, focus) {
   else date.setUTCMonth(date.getUTCMonth() + amount);
   const day = toDay(date.toISOString().slice(0, 10));
   if (day === null || day < toDay("0001-01-01")) return;
-  registration.day = Math.min(day, periodEditLimit(data.periods, today, registration.suggestedStart, usualBleedingDays()));
+  const limit = periodEditLimit(data.periods, today, registration.suggestedStart, usualBleedingDays());
+  registration.day = registration.edit ? day : Math.min(day, limit);
   renderRegistration({ reveal: true, focus });
 }
 
