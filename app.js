@@ -6,7 +6,15 @@ import { mountTodayCharts } from "./today-chart.js";
 const key = "ritm-web.v1";
 const themeKey = "ritm-web.theme";
 const themes = { salvie: "Salvie", lavanda: "Lavandă", piersica: "Piersică", ocean: "Ocean", noapte: "Noapte" };
-const defaults = () => ({ periods: [], journal: {}, preferences: { fertility: true, reminder: true, usualCycleDays: null } });
+const defaults = () => ({
+  periods: [], journal: {},
+  preferences: {
+    fertility: true, reminder: true, usualCycleDays: null, usualBleedingDays: null,
+    regularity: "unknown", setupComplete: false, reminderDays: 3,
+    reminders: { period: true, fertile: false, ovulation: false, delay: true, daily: false },
+    discreetNotifications: true,
+  },
+});
 const weekdays = ["Lu", "Ma", "Mi", "Jo", "Vi", "Sâ", "Du"];
 const calendarSteps = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
 const page = document.querySelector("#page");
@@ -40,7 +48,18 @@ const together = createTogether({
 function load() {
   try {
     const saved = JSON.parse(localStorage.getItem(key) ?? "null");
-    if (saved && Array.isArray(saved.periods) && saved.journal && saved.preferences) return saved;
+    if (saved && Array.isArray(saved.periods) && saved.journal && saved.preferences) {
+      const base = defaults();
+      return {
+        ...base,
+        ...saved,
+        preferences: {
+          ...base.preferences,
+          ...saved.preferences,
+          reminders: { ...base.preferences.reminders, ...saved.preferences.reminders },
+        },
+      };
+    }
   } catch {
     // A first run and unavailable storage both open an empty calendar.
   }
@@ -106,7 +125,7 @@ function demoData() {
   return {
     periods: [69, 41, 13].map((ago, index) => ({ id: `example-${index}`, start: today - ago, end: today - ago + 4 })),
     journal: { ...journal, [toISO(today - 1)]: { symptoms: [], noSymptoms: true, mood: "Calmă" } },
-    preferences: { fertility: true, reminder: true },
+    preferences: { ...defaults().preferences, fertility: true, reminder: true, usualCycleDays: 28, usualBleedingDays: 5, regularity: "regular" },
   };
 }
 
@@ -115,7 +134,10 @@ function appData() {
 }
 
 function insightsFor(current) {
-  return historyFor(current.periods, today, current.preferences.usualCycleDays);
+  return historyFor(current.periods, today, current.preferences.usualCycleDays, {
+    regularity: current.preferences.regularity,
+    usualBleedingDays: current.preferences.usualBleedingDays,
+  });
 }
 
 function render() {
@@ -134,6 +156,7 @@ function render() {
   const views = { azi: renderToday, calendar: renderCalendar, jurnal: renderJournal, istoric: renderHistory, impreuna: () => heading("Împreună") + together.render(), setari: renderSettings };
   page.innerHTML = banner + views[section](current, insights) + renderDock(section);
   mountTodayCharts(page);
+  checkLocalReminders();
 }
 
 function forecastHint(reason) {
@@ -166,7 +189,9 @@ function renderForecast(current, insights) {
     <dl class="forecast-facts">
       <div><dt>Interval estimat</dt><dd>${forecastRange(forecast.from, forecast.to)}</dd></div>
       ${fertility ? `<div><dt>Ovulație estimată</dt><dd>${formatDay(fertility.ovulation)}</dd></div>` : ""}
+      ${fertility ? `<div><dt>Fereastră fertilă estimată</dt><dd>${forecastRange(fertility.from, fertility.to)}</dd></div>` : ""}
       ${remind ? `<div><dt>Începutul intervalului</dt><dd>${daysToRange === 0 ? "Astăzi" : `În ${daysToRange} ${daysToRange === 1 ? "zi" : "zile"}`}</dd></div>` : ""}
+      ${today > forecast.center ? `<div><dt>Întârziere față de data centrală</dt><dd>${today - forecast.center} ${today - forecast.center === 1 ? "zi" : "zile"}</dd></div>` : ""}
     </dl>
     ${forecast.assumedCycleLength ? '<p class="forecast-caution">Estimare inițială bazată pe un ciclu orientativ de 28 de zile.</p>' : ""}
   `;
@@ -200,7 +225,7 @@ function ringRange(insights) {
 }
 
 const todayTone = {
-  recorded: "recorded", continuation: "estimate", forecast: "estimate",
+  recorded: "recorded", continuation: "estimate", forecast: "estimate", "forecast-period": "estimate",
   ovulation: "fertility", fertile: "fertility", follicular: "phase", luteal: "gold",
 };
 
@@ -221,7 +246,7 @@ function renderCycleWheel(current, insights) {
   const label = info?.label ?? (range ? day > today ? "Fără estimare" : "De la ultima menstruație" : "Adaugă prima menstruație");
   const date = formatDay(day, { day: "numeric", month: "long" });
   const phases = {
-    recorded: "Menstruație", continuation: "Menstruație", forecast: "Menstruație",
+    recorded: "Menstruație", continuation: "Menstruație", forecast: "Menstruație", "forecast-period": "Menstruație",
     ovulation: "Ovulație", fertile: "Fereastră fertilă",
     follicular: "Fază foliculară", luteal: "Fază luteală",
   };
@@ -236,7 +261,7 @@ function renderCycleWheel(current, insights) {
     <span class="wheel-face">
       <span class="today-kicker">${range ? `Ziua ${day - insights.last.start + 1}${scope}` : "Calendar menstrual"}</span>
       <strong class="wheel-phase">${title}</strong>
-      ${remaining !== null && remaining >= 0 ? `<small>Următoarea menstruație</small><span class="wheel-count">${remaining === 0 ? "Astăzi" : `<b>${remaining}</b> ${remaining === 1 ? "zi" : "zile"}`}</span>`
+      ${remaining !== null ? `<small>${remaining < 0 ? "Întârziere față de data centrală" : "Următoarea menstruație"}</small><span class="wheel-count">${remaining === 0 ? "Astăzi" : remaining < 0 ? `<b>${Math.abs(remaining)}</b> ${Math.abs(remaining) === 1 ? "zi" : "zile"}` : `<b>${remaining}</b> ${remaining === 1 ? "zi" : "zile"}`}</span>`
         : `<small>${range ? "Estimare indisponibilă" : "Când a început menstruația?"}</small>`}
     </span>`;
   return `<div class="cycle-wheel" id="cycle-wheel">
@@ -290,6 +315,11 @@ function renderTodayWeek(current, insights) {
 }
 
 function renderToday(current, insights) {
+  const todayInfo = describeDay(current.periods, insights, today, current.preferences.fertility);
+  const daysUntilOvulation = insights.forecast?.fertility?.ovulation - today;
+  const measuredIntervals = insights.intervals.filter(({ length, omitted }) => !omitted && validCycleLength(length)).slice(-6);
+  const regularityLabel = insights.regularity === "regular" ? "Regulat" : insights.regularity === "irregular" ? "Neregulat · incertitudine mai mare" : "Necunoscut";
+  const regularityQualifier = measuredIntervals.length < 2 && insights.regularity !== "unknown" ? " · declarată" : "";
   return `<div class="today-screen">
     <header class="today-header">
       <button class="today-menu" type="button" data-action="today-menu" aria-label="Deschide meniul">Meniu</button>
@@ -306,6 +336,18 @@ function renderToday(current, insights) {
         ${insights.last ? `<section class="today-forecast" aria-labelledby="today-forecast-title">
           <h2 id="today-forecast-title">Următoarea menstruație</h2>
           ${renderForecast(current, insights)}
+        </section>` : ""}
+        ${insights.last ? `<section class="today-metrics paper" aria-label="Rezumatul ciclului">
+          <h2>Rezumatul ciclului</h2>
+          <dl class="forecast-facts">
+            <div><dt>Ziua ciclului</dt><dd>${todayInfo?.cycleDay ? `Ziua ${todayInfo.cycleDay}` : "—"}</dd></div>
+            <div><dt>Faza actuală</dt><dd>${todayInfo?.phaseLabel ?? "Estimare indisponibilă"}${todayInfo && !todayInfo.confirmed ? " · estimată" : ""}</dd></div>
+            <div><dt>Durata medie a ciclului</dt><dd>${insights.typical ?? current.preferences.usualCycleDays ?? 28} zile${insights.typical === null ? " · reper orientativ" : ""}</dd></div>
+            <div><dt>Durata medie a menstruației</dt><dd>${insights.usualBleeding ?? current.preferences.usualBleedingDays ?? "—"}${insights.usualBleeding !== null || current.preferences.usualBleedingDays ? " zile" : ""}</dd></div>
+            <div><dt>Regularitate</dt><dd>${regularityLabel}${regularityQualifier}</dd></div>
+            <div><dt>Zile până la ovulația estimată</dt><dd>${Number.isFinite(daysUntilOvulation) && daysUntilOvulation >= 0 ? daysUntilOvulation : "—"}</dd></div>
+            <div><dt>Fereastra fertilă estimată</dt><dd>${todayInfo?.fertile ? "Include astăzi" : insights.forecast?.fertility ? forecastRange(insights.forecast.fertility.from, insights.forecast.fertility.to) : "Indisponibilă"}</dd></div>
+          </dl>
         </section>` : ""}
       </div>
     </div>
@@ -327,7 +369,41 @@ function showTodayReminders() {
   const enabled = current.preferences.reminder;
   openDialog("Remindere", `<p>${enabled ? "Reminderul de menstruație este activ." : "Reminderul de menstruație este dezactivat."}</p>
     ${enabled && forecast ? `<p class="muted">Următorul interval estimat · ${forecastRange(forecast.from, forecast.to)}</p>` : ""}
+    <p class="muted">Notificările dispozitivului apar numai când aplicația este deschisă.</p>
     <div class="dialog-actions"><a class="button primary" href="#setari" data-action="today-reminder-settings">Setări</a></div>`);
+}
+
+function checkLocalReminders() {
+  if (typeof Notification !== "function" || Notification.permission !== "granted" || preview) return;
+  const preferences = data.preferences;
+  const reminders = preferences.reminders;
+  const { forecast } = insightsFor(data);
+  const lead = preferences.reminderDays ?? 3;
+  const candidates = [];
+  if (forecast) {
+    const periodDays = forecast.center - today;
+    const fertileDays = forecast.fertility ? forecast.fertility.from - today : null;
+    const ovulationDays = forecast.fertility ? forecast.fertility.ovulation - today : null;
+    if (preferences.reminder && reminders.period && periodDays >= 0 && periodDays <= lead) candidates.push(["period", forecast.center, "Se apropie data estimată a menstruației."]);
+    if (reminders.fertile && fertileDays !== null && fertileDays >= 0 && fertileDays <= lead) candidates.push(["fertile", forecast.fertility.from, "Începe fereastra fertilă estimată."]);
+    if (reminders.ovulation && ovulationDays !== null && ovulationDays >= 0 && ovulationDays <= lead) candidates.push(["ovulation", forecast.fertility.ovulation, "Se apropie ziua estimată a ovulației."]);
+    if (reminders.delay && today > forecast.center) candidates.push(["delay", forecast.center, "Estimarea anterioară a trecut. Înregistrează menstruația dacă a început."]);
+  }
+  if (reminders.daily && !data.journal[toISO(today)]) candidates.push(["daily", today, "Ai un memento pentru jurnalul zilnic."]);
+  for (const [kind, reminderDay, message] of candidates) {
+    const keyName = `ritm-web.reminder.${kind}`;
+    try {
+      if (localStorage.getItem(keyName) === toISO(reminderDay)) continue;
+      new Notification("Ritm", {
+        body: preferences.discreetNotifications ? "Ai un memento disponibil." : message,
+        tag: `ritm-${kind}-${toISO(reminderDay)}`,
+      });
+      localStorage.setItem(keyName, toISO(reminderDay));
+    } catch {
+      announce("Browserul nu a putut afișa sau salva notificarea locală.");
+      return;
+    }
+  }
 }
 
 function monthDates(day = viewedDay) {
@@ -351,16 +427,18 @@ function renderMonthGrid(current, insights, { start, end, offset }, selection = 
         const selected = edit ?? (info?.type === "recorded" || info?.type === "continuation");
         const markType = day > today ? "continuation" : "recorded";
         const type = edit === true ? markType : edit === false ? "unmarked" : info?.type ?? "";
-        const center = info?.center && edit == null ? "forecast-center" : "";
+        const center = (info?.center || info?.type === "forecast-period" && info.start === info.forecastCenter) && edit == null ? "forecast-center" : "";
+        const phase = !selection && info?.phase ? `phase-${info.phase}` : "";
+        const fertileOverlay = !selection && info?.fertile && info.type === "fertile" ? "fertile-overlap" : "";
         const band = !selection && type === "recorded"
           ? [index > 0 && (index + offset) % 7 !== 0 && recordedOn(current.periods, day - 1) ? "band-from" : "",
             day + 1 < end && day < today && (index + offset) % 7 !== 6 && recordedOn(current.periods, day + 1) ? "band-to" : ""].join(" ")
           : "";
         const markedLabel = day > today ? "Continuare estimată, marcată pentru salvare" : "Zi marcată pentru salvare";
         const dayDescription = edit === true ? markedLabel : edit === false ? "Zi scoasă din selecție" : info?.label;
-        const label = [formatDay(day, { dateStyle: "full" }), dayDescription, matches ? calendarSymptom : hasJournal ? "notiță în jurnal" : ""].filter(Boolean).join(", ");
+        const label = [formatDay(day, { dateStyle: "full" }), dayDescription, info?.cycleDay ? `ziua ${info.cycleDay} a ciclului` : "", info?.fertile ? "în fereastra fertilă estimată" : "", matches ? calendarSymptom : hasJournal ? "notiță în jurnal" : ""].filter(Boolean).join(", ");
         const focus = selection ? `tabindex="-1" aria-pressed="${selected}"` : roving ? `tabindex="${day === viewedDay ? 0 : -1}"` : "";
-        return `<button type="button" class="month-day ${type} ${center} ${band} ${matches ? "symptom-match" : ""}" data-action="${action}" data-day="${day}" ${day === today ? 'aria-current="date"' : ""} ${focus} ${selection && day > selection.limit ? "disabled" : ""} aria-label="${escape(label)}">${index + 1}${hasJournal ? '<i class="dot" aria-hidden="true"></i>' : ""}</button>`;
+        return `<button type="button" class="month-day ${type} ${center} ${phase} ${fertileOverlay} ${band} ${matches ? "symptom-match" : ""}" data-action="${action}" data-day="${day}" ${day === today ? 'aria-current="date"' : ""} ${focus} ${selection && day > selection.limit ? "disabled" : ""} aria-label="${escape(label)}">${index + 1}${hasJournal ? '<i class="dot" aria-hidden="true"></i>' : ""}</button>`;
       }).join("")}</div>`;
 }
 
@@ -371,11 +449,12 @@ function renderCalendarForecast(current, { forecast, reason }) {
       <div class="calendar-forecast-grid">
         <div><p class="eyebrow">Următoarea menstruație</p>
           <button class="forecast-jump" type="button" data-action="forecast-basis" aria-label="${formatDay(forecast.center)}. Cum s-a calculat?">${formatDay(forecast.center, { day: "numeric", month: "long" })}</button>
-          <p>Interval orientativ ${forecastRange(forecast.from, forecast.to)}</p>
+          <p>Interval orientativ de început ${forecastRange(forecast.from, forecast.to)}</p>
+          <p>Durată orientativă ${forecast.bleedingDays} ${forecast.bleedingDays === 1 ? "zi" : "zile"}</p>
         </div>
         <div><p class="eyebrow">Ovulație estimată</p>
           ${fertility ? `<button class="forecast-jump ovulation-jump" data-action="forecast-day" data-day="${fertility.ovulation}">în jur de ${formatDay(fertility.ovulation, { day: "numeric", month: "long" })}</button>
-            <p>${fertility.from === null ? "Istoricul nu susține o fereastră fertilă suficient de fiabilă." : `Fereastră fertilă estimată ${forecastRange(fertility.from, fertility.to)}`}</p>`
+                <p>Fereastră fertilă estimată ${forecastRange(fertility.from, fertility.to)}</p>`
             : current.preferences.fertility ? "<p>Istoricul actual nu permite afișarea unei date orientative.</p>"
               : '<button class="text-action" data-action="show-fertility">Afișează ovulația</button>'}
         </div>
@@ -392,7 +471,8 @@ function renderCalendar(current, insights) {
   const fertility = current.preferences.fertility ? insights.forecast?.fertility : null;
   const hasContinuation = current.periods.some(({ start, end }) => (end ?? start) > today &&
     (end ?? start) >= months[0].start && start < months.at(-1).end);
-  const legend = `<div class="legend"><span><i class="recorded"></i>Menstruație înregistrată</span>${hasContinuation ? '<span><i class="continuation"></i>Continuare estimată</span>' : ""}${insights.forecast ? '<span><i class="forecast"></i>Început posibil</span><span><i class="forecast-center"></i>Data centrală estimată</span>' : ""}${fertility ? '<span><i class="follicular"></i>Fază foliculară estimată</span><span><i class="ovulation"></i>Ovulație estimată</span><span><i class="luteal"></i>Fază luteală estimată</span>' : ""}${fertility?.from != null ? '<span><i class="fertile"></i>Fereastră fertilă estimată</span>' : ""}${calendarSymptom ? `<span><i class="symptom-key"></i>${calendarSymptom}</span>` : ""}</div>`;
+  const hasForecastPeriods = insights.projections.some(({ start, end }) => start < months.at(-1).end && end >= months[0].start);
+  const legend = `<div class="legend"><span><i class="recorded"></i>Menstruație înregistrată</span>${hasForecastPeriods || hasContinuation ? '<span><i class="forecast-period"></i>Menstruație estimată</span>' : ""}${insights.forecast ? '<span><i class="forecast"></i>Interval posibil de început</span><span><i class="follicular"></i>Fază foliculară</span><span><i class="luteal"></i>Fază luteală</span>' : ""}${fertility ? '<span><i class="ovulation"></i>Ovulație estimată</span><span><i class="fertile"></i>Fereastră fertilă estimată (suprapusă)</span>' : ""}${calendarSymptom ? `<span><i class="symptom-key"></i>${calendarSymptom}</span>` : ""}<span class="legend-current"><i></i>Astăzi</span></div>`;
   return `
     ${heading("Calendar")}
     ${renderCalendarForecast(current, insights)}
@@ -494,8 +574,10 @@ function renderHistory(current, insights) {
     const showYear = end === null || toISO(end).slice(0, 4) === year;
     const count = end !== null ? end - start + 1 - (excluded?.length ?? 0) : null;
     const interval = intervals.get(id);
+    const difference = current.periods.find((period) => period.id === id)?.forecastDifference;
     return `<li><div><strong>${dates}</strong><small>${showYear ? year : ""}${end === null ? " · final neînregistrat" : excluded?.length ? ` · ${count} zile marcate` : ""}</small>
       ${interval ? `<small>Ciclu de ${interval.length} zile${interval.omitted ? " · exclus din estimări" : ""}</small>` : ""}</div>
+      ${Number.isInteger(difference) ? `<small>Înregistrată cu ${Math.abs(difference)} ${Math.abs(difference) === 1 ? "zi" : "zile"} ${difference < 0 ? "mai devreme" : difference > 0 ? "mai târziu" : "la data centrală"} față de estimare</small>` : ""}
       ${preview ? "" : `<div class="history-actions">
         ${interval ? `<button type="button" class="text-action" data-action="toggle-forecast-cycle" data-id="${escape(id)}">${interval.omitted ? "Include" : "Exclude"} din estimări</button>` : ""}
         <button type="button" class="text-action" data-action="edit-period" data-id="${escape(id)}">Modifică zilele</button>
@@ -504,9 +586,11 @@ function renderHistory(current, insights) {
   return `
     <div class="history-heading">${heading("Istoric")}<button type="button" class="button secondary" data-action="report">Raport PDF</button></div>
     <div class="stats-grid">
-      <section class="paper"><h2>Ciclu tipic</h2><strong>${value(insights.typical)}</strong></section>
+      <section class="paper"><h2>Durata medie a ciclului</h2><strong>${value(insights.typical)}</strong></section>
       <section class="paper"><h2>Durată tipică a menstruației</h2><strong>${value(insights.usualBleeding)}</strong></section>
       <section class="paper"><h2>Diferența între cicluri</h2><strong>${value(insights.variation)}</strong></section>
+      <section class="paper"><h2>Cel mai scurt ciclu</h2><strong>${value(insights.lengths.length ? Math.min(...insights.lengths) : null)}</strong></section>
+      <section class="paper"><h2>Cel mai lung ciclu</h2><strong>${value(insights.lengths.length ? Math.max(...insights.lengths) : null)}</strong></section>
     </div>
     ${renderComparison(current, insights)}
     ${insights.lengths.length ? `<section class="paper stats-chart"><h2>Lungimea ultimelor cicluri</h2><ol>${insights.intervals.slice(-6).map(({ length, start, omitted }) => `<li><span>${formatDay(start)}</span><i><i style="width:${length / Math.max(...insights.lengths) * 100}%"></i></i><strong>${length} zile</strong>${omitted ? '<span class="sr-only">Exclus din estimări</span>' : ""}</li>`).join("")}</ol></section>` : ""}
@@ -575,7 +659,7 @@ function previewReport(print = false) {
   }
 }
 
-function renderSettings(current) {
+function renderSettings(current, insights) {
   return `
     ${heading("Setări")}
     <div class="settings-grid">
@@ -592,17 +676,73 @@ function renderSettings(current) {
       <section class="paper"><h2>Ce vrei să urmărești</h2>
         <label class="preference"><span><strong>Ovulație și fazele ciclului</strong><small>Afișează estimări orientative, inclusiv după prima înregistrare.</small></span><input type="checkbox" data-preference="fertility" ${current.preferences.fertility ? "checked" : ""} ${preview ? "disabled" : ""}></label>
         <label class="preference"><span><strong>Reminder pentru menstruație</strong><small>Apare în aplicație înaintea intervalului estimat.</small></span><input type="checkbox" data-preference="reminder" ${current.preferences.reminder ? "checked" : ""} ${preview ? "disabled" : ""}></label>
-        ${preview ? "" : `<form id="cycle-length-form">
-          <label class="field">Durata obișnuită a ciclului (opțional)<input name="length" type="number" inputmode="numeric" min="15" max="90" step="1" value="${escape(current.preferences.usualCycleDays ?? "")}" placeholder="Zile între începuturi"></label>
-          <p class="muted">Dacă nu o completezi, prima estimare folosește un reper orientativ de 28 de zile. Actualizează-l dacă îți cunoști durata obișnuită.</p>
-          <button class="button secondary" type="submit">Salvează durata</button>
+        ${preview ? "" : `<form id="cycle-profile-form">
+          ${current.periods.length ? `<label class="field">Prima zi a ultimei menstruații înregistrate<input name="lastPeriod" type="date" max="${toISO(today)}" value="${toISO(insights.last.start)}"></label>` : ""}
+          <label class="field">Durata obișnuită a ciclului<select name="cycleDays">
+            <option value="">Nu știu — folosim provizoriu 28 de zile</option>${Array.from({ length: 76 }, (_, index) => index + 15).map((days) => `<option value="${days}" ${days === current.preferences.usualCycleDays ? "selected" : ""}>${days} zile</option>`).join("")}
+          </select></label>
+          <label class="field">Durata obișnuită a menstruației<select name="bleedingDays">
+            <option value="">Nu știu — estimare din istoricul confirmat</option>${Array.from({ length: 10 }, (_, index) => index + 1).map((days) => `<option value="${days}" ${days === current.preferences.usualBleedingDays ? "selected" : ""}>${days} ${days === 1 ? "zi" : "zile"}</option>`).join("")}
+          </select></label>
+          <label class="field">Regularitatea ciclului<select name="regularity">
+            <option value="unknown" ${current.preferences.regularity === "unknown" ? "selected" : ""}>Nu știu</option>
+            <option value="regular" ${current.preferences.regularity === "regular" ? "selected" : ""}>Regulat</option>
+            <option value="irregular" ${current.preferences.regularity === "irregular" ? "selected" : ""}>Neregulat</option>
+          </select></label>
+          <p class="muted">Dacă nu cunoști durata ciclului, prima estimare folosește provizoriu 28 de zile. Datele confirmate și estimările sunt păstrate separat.</p>
+          <button class="button secondary" type="submit">Salvează profilul ciclului</button>
         </form>`}
       </section>
-      <section class="paper"><h2>Datele tale</h2><p class="muted">Înregistrările sunt păstrate în acest browser. Poți descărca o copie sau șterge istoricul și jurnalul de pe acest dispozitiv.</p>
+      ${preview ? "" : `<section class="paper"><h2>Notificări</h2>
+        <p class="muted">Notificările de pe acest dispozitiv apar doar când aplicația este deschisă. Nu trimitem datele ciclului către un serviciu pentru a le programa.</p>
+        <form id="reminder-settings-form">
+          ${Object.entries({ period: "Menstruație estimată", fertile: "Începutul ferestrei fertile", ovulation: "Ovulație estimată", delay: "Întârziere", daily: "Jurnal zilnic" }).map(([name, label]) => `
+            <label class="preference"><span><strong>${label}</strong></span><input type="checkbox" name="${name}" ${current.preferences.reminders[name] ? "checked" : ""}></label>`).join("")}
+          <label class="field">Memento-uri înainte, în zile<select name="reminderDays">${Array.from({ length: 7 }, (_, index) => index + 1).map((days) => `<option value="${days}" ${days === current.preferences.reminderDays ? "selected" : ""}>${days} ${days === 1 ? "zi" : "zile"}</option>`).join("")}</select></label>
+          <label class="preference"><span><strong>Notificare discretă</strong><small>Ascunde detaliile intime din notificarea de pe ecran.</small></span><input type="checkbox" name="discreet" ${current.preferences.discreetNotifications ? "checked" : ""}></label>
+          <div class="settings-actions"><button class="button secondary" type="submit">Salvează notificările</button><button class="text-action" type="button" data-action="enable-notifications">Activează notificările dispozitivului</button></div>
+        </form>
+      </section>`}
+      <section class="paper"><h2>Datele tale</h2><p class="muted">Înregistrările sunt păstrate în acest browser și nu sunt trimise automat. Dacă activezi „Împreună”, numai elementele alese explicit din calendar sunt partajate; jurnalul rămâne privat. Poți descărca o copie sau șterge datele de pe acest dispozitiv.</p>
+        <p class="muted">Ritm nu criptează datele din spațiul local al browserului; protejează accesul la dispozitiv și exportă o copie pentru backup. Nu este configurată o blocare PIN/biometrică în această versiune web.</p>
         ${preview ? "" : '<div class="settings-actions"><button class="button secondary" data-action="export">Exportă datele</button><button class="text-action danger" data-action="delete-all">Șterge toate datele</button></div>'}
       </section>
     </div>
   `;
+}
+
+function showInitialSetup() {
+  if (preview || data.periods.length || data.preferences.setupComplete) return;
+  const bleedingOptions = Array.from({ length: 10 }, (_, index) => index + 1);
+  const cycleOptions = Array.from({ length: 76 }, (_, index) => index + 15);
+  openDialog("Configurează-ți ciclul", `
+    <p class="muted">Adaugă doar informațiile pe care le cunoști. Duratele obișnuite ajută estimările, dar nu sunt adăugate ca zile confirmate în istoricul tău.</p>
+    <form id="initial-setup-form" class="setup-form">
+      <label class="field">Prima zi a ultimei menstruații<input name="lastPeriod" type="date" required max="${toISO(today)}"></label>
+      <label class="field">Durata obișnuită a menstruației<select name="bleedingDays">
+        <option value="">Nu știu</option>${bleedingOptions.map((days) => `<option value="${days}">${days} ${days === 1 ? "zi" : "zile"}</option>`).join("")}
+      </select></label>
+      <label class="field">Durata medie a ciclului<select name="cycleDays">
+        <option value="" selected>Nu știu — estimare provizorie de 28 de zile</option>${cycleOptions.map((days) => `<option value="${days}">${days} zile</option>`).join("")}
+      </select></label>
+      <label class="field">Regularitatea ciclului<select name="regularity">
+        <option value="unknown" selected>Nu știu</option><option value="regular">Regulat</option><option value="irregular">Neregulat</option>
+      </select></label>
+      <p class="forecast-caution">Estimările despre menstruație și ovulație sunt orientative, nu sunt certitudini medicale și nu trebuie folosite ca metodă contraceptivă.</p>
+      <div class="dialog-actions"><button class="button primary" type="submit">Începe</button></div>
+    </form>`, "setup-dialog");
+}
+
+function finishPeriod(day, id) {
+  const current = load();
+  const period = current.periods.find(({ id: periodId }) => periodId === id);
+  if (!period || period.end !== null || day < period.start || day > today) return;
+  const periods = current.periods.map((item) => item.id === id ? { ...item, end: day } : item);
+  if (save({ ...current, periods })) {
+    dialog.close();
+    announce("Ultima zi a menstruației a fost salvată.");
+    render();
+  }
 }
 
 function openDialog(title, contents, style = "") {
@@ -618,24 +758,39 @@ function showDay(day) {
   const insights = insightsFor(current);
   const info = describeDay(current.periods, insights, day, current.preferences.fertility);
   const record = recordedOn(current.periods, day);
+  const activePeriod = current.periods.filter(({ start, end }) => end === null && start <= day && day <= today)
+    .sort((a, b) => b.start - a.start)[0];
   const entry = current.journal[toISO(day)] ?? {};
-  const periodAction = preview ? "" : record ?
-    `<button type="button" class="button secondary" data-action="edit-calendar" data-day="${day}">Modifică zilele menstruației</button>` :
+  const periodAction = preview ? "" : record || activePeriod ?
+    `<button type="button" class="button secondary" data-action="edit-calendar" data-day="${activePeriod?.start ?? day}">Modifică zilele menstruației</button>` :
     day <= today ? `<button type="button" class="button secondary" data-action="add-period" data-day="${day}">Înregistrează menstruația</button>` : "";
-  const estimateAction = info && ["forecast", "ovulation", "fertile", "follicular", "luteal"].includes(info.type)
+  const estimateAction = info && ["forecast", "forecast-period", "ovulation", "fertile", "follicular", "luteal"].includes(info.type)
     ? '<button type="button" class="text-action" data-action="forecast-basis">Cum s-a calculat?</button>' : "";
+  const dayFacts = info ? `<dl class="forecast-facts detail-facts">
+      ${info.cycleDay ? `<div><dt>Ziua ciclului</dt><dd>Ziua ${info.cycleDay}</dd></div>` : ""}
+      <div><dt>Faza biologică</dt><dd>${info.phaseLabel ?? "Estimare indisponibilă"}</dd></div>
+      <div><dt>Înregistrare</dt><dd>${info.confirmed ? "Confirmată" : "Estimare orientativă"}</dd></div>
+      <div><dt>Fereastra fertilă estimată</dt><dd>${info.fertile ? "Această zi este inclusă" : "Nu este inclusă în estimare"}</dd></div>
+    </dl>` : '<p class="muted">Nu există suficiente date pentru o estimare a fazei în această zi.</p>';
+  const finishAction = !preview && activePeriod ? `<button type="button" class="button secondary" data-action="finish-period" data-id="${escape(activePeriod.id)}" data-day="${day}">Încheie menstruația în această zi</button>` : "";
   openDialog(formatDay(day, { dateStyle: "full" }), `
     <div class="day-status"><p>${info?.label ?? "Nicio menstruație înregistrată"}</p>${estimateAction}</div>
+    ${dayFacts}
     ${day <= today ? `<form id="day-journal-form" class="day-form" data-journal-day="${day}">
       ${journalFields(entry, shortcutsFor(current.preferences), preview)}
-      <div class="dialog-actions">${periodAction}${preview ? "" : '<button type="submit" class="button primary">Salvează jurnalul</button>'}</div>
-    </form>` : `<div class="dialog-actions">${periodAction}</div>`}`, "day-dialog");
+      <div class="dialog-actions">${periodAction}${finishAction}${preview ? "" : '<button type="submit" class="button primary">Salvează jurnalul</button>'}</div>
+    </form>` : `<div class="dialog-actions">${periodAction}${finishAction}</div>`}
+    <p class="forecast-caution">Estimările nu sunt certitudini medicale, nu indică zile garantat nefertile și nu trebuie folosite ca metodă contraceptivă.</p>`, "day-dialog");
+}
+
+function usualBleedingDays(current = data) {
+  return current.preferences.usualBleedingDays ?? insightsFor(current).usualBleeding ?? 5;
 }
 
 function openRegistration({ anchor = null, mark = false, edit = false } = {}) {
   if (preview) return;
   const initialDay = anchor ?? (location.hash === "#calendar" ? viewedDay : today);
-  const limit = periodEditLimit(data.periods, today);
+  const limit = periodEditLimit(data.periods, today, undefined, usualBleedingDays());
   registration = { day: Math.min(initialDay, limit), mode: "year", edit, suggestedStart: null, edits: new Map(), error: "" };
   if (mark && anchor !== null && anchor <= today && !recordedOn(data.periods, anchor)) {
     suggestRegistrationPeriod(anchor);
@@ -649,7 +804,7 @@ function renderRegistration({ reveal = false, focus = "" } = {}) {
   const annual = registration.mode === "year";
   const anchorISO = toISO(anchorMonth.start);
   const year = anchorISO.slice(0, 4);
-  const limit = periodEditLimit(data.periods, today, registration.suggestedStart);
+  const limit = periodEditLimit(data.periods, today, registration.suggestedStart, usualBleedingDays());
   const canAdvance = annual ? year < toISO(limit).slice(0, 4) : anchorMonth.end <= limit;
   const canRetreat = annual ? year > "0001" : anchorISO > "0001-01-01";
   const months = annual
@@ -727,7 +882,7 @@ function shiftRegistration(amount, focus) {
   else date.setUTCMonth(date.getUTCMonth() + amount);
   const day = toDay(date.toISOString().slice(0, 10));
   if (day === null || day < toDay("0001-01-01")) return;
-  registration.day = Math.min(day, periodEditLimit(data.periods, today, registration.suggestedStart));
+  registration.day = Math.min(day, periodEditLimit(data.periods, today, registration.suggestedStart, usualBleedingDays()));
   renderRegistration({ reveal: true, focus });
 }
 
@@ -739,11 +894,11 @@ function setRegistrationView(mode, focus) {
 
 function suggestRegistrationPeriod(day) {
   registration.suggestedStart = day;
-  registration.edits = suggestedPeriodEdits(data.periods, day);
+  registration.edits = suggestedPeriodEdits(data.periods, day, usualBleedingDays());
 }
 
 function selectRegistrationDay(day) {
-  if (!Number.isInteger(day) || day > periodEditLimit(data.periods, today, registration.suggestedStart)) return;
+  if (!Number.isInteger(day) || day > periodEditLimit(data.periods, today, registration.suggestedStart, usualBleedingDays())) return;
   const record = recordedOn(data.periods, day);
   const canStart = !record || (record.start === day && record.end === null);
   if (!registration.edit && registration.suggestedStart === null && !registration.edits.size && day <= today && canStart) {
@@ -782,7 +937,7 @@ function resetRegistrationSelection() {
   const previousDay = registration.day;
   registration.edits.clear();
   registration.suggestedStart = null;
-  registration.day = Math.min(registration.day, periodEditLimit(data.periods, today));
+  registration.day = Math.min(registration.day, periodEditLimit(data.periods, today, undefined, usualBleedingDays()));
   registration.error = "";
   renderRegistration({ reveal: registration.day !== previousDay, focus: `[data-day="${registration.day}"]` });
 }
@@ -791,11 +946,19 @@ function saveRegistration() {
   const { edits, day, suggestedStart } = registration;
   if (!edits.size) return;
   const current = load();
-  const periods = applyPeriodDayEdits(current.periods, edits, () => crypto.randomUUID(), suggestedStart);
+  const periods = applyPeriodDayEdits(current.periods, edits, () => crypto.randomUUID(), suggestedStart, usualBleedingDays(current));
+  const previousForecast = insightsFor(current).forecast;
+  const addedPeriod = periods.find(({ id, start: periodStart }) =>
+    periodStart === suggestedStart && !current.periods.some((period) => period.id === id));
+  const confirmedPeriods = addedPeriod && previousForecast
+    ? periods.map((period) => period.id === addedPeriod.id
+      ? { ...period, previousForecastCenter: previousForecast.center, forecastDifference: period.start - previousForecast.center }
+      : period)
+    : periods;
   const preferences = current.periods.length === 0
-    ? { ...current.preferences, fertility: true }
+    ? { ...current.preferences, fertility: true, setupComplete: true }
     : current.preferences;
-  if (!save({ ...current, periods, preferences })) {
+  if (!save({ ...current, periods: confirmedPeriods, preferences })) {
     registration.error = "Browserul nu a putut salva zilele. Încearcă din nou.";
     renderRegistration({ focus: '[data-action="save-period-selection"]' });
     return;
@@ -925,6 +1088,14 @@ document.addEventListener("click", (event) => {
       updateWheel(start + Math.floor(turn * (end - start + 1)), action);
     },
     "show-fertility": enableFertility,
+    "enable-notifications": () => {
+      if (typeof Notification !== "function") return announce("Acest browser nu oferă notificări pe dispozitiv.");
+      Notification.requestPermission().then((permission) => {
+        announce(permission === "granted" ? "Notificările dispozitivului au fost activate." : "Permisiunea pentru notificări nu a fost acordată.");
+        if (permission === "granted") checkLocalReminders();
+      }).catch(() => announce("Browserul nu a putut solicita permisiunea pentru notificări."));
+    },
+    "finish-period": () => finishPeriod(day, id),
     "registration-previous": () => shiftRegistration(-1, focus),
     "registration-next": () => shiftRegistration(1, focus),
     "registration-month": () => setRegistrationView("month", focus),
@@ -957,18 +1128,80 @@ document.addEventListener("submit", async (event) => {
     previewReport(true);
     return;
   }
-  if (preview || !["cycle-length-form", "delete-form", "journal-form", "day-journal-form", "shortcut-form"].includes(form.id)) return;
+  if (preview || !["initial-setup-form", "cycle-profile-form", "reminder-settings-form", "delete-form", "journal-form", "day-journal-form", "shortcut-form"].includes(form.id)) return;
   event.preventDefault();
   const values = new FormData(form);
   const current = load();
   let next;
   let message;
-  if (form.id === "cycle-length-form") {
-    const value = values.get("length");
-    const days = value ? Number(value) : null;
-    if (days !== null && !validCycleLength(days)) return;
-    next = { ...current, preferences: { ...current.preferences, usualCycleDays: days } };
-    message = days === null ? "Durata obișnuită a fost eliminată." : "Durata obișnuită a fost salvată.";
+  if (form.id === "initial-setup-form") {
+    const start = toDay(values.get("lastPeriod"));
+    const cycleValue = values.get("cycleDays");
+    const bleedingValue = values.get("bleedingDays");
+    const cycleDays = cycleValue ? Number(cycleValue) : null;
+    const bleedingDays = bleedingValue ? Number(bleedingValue) : null;
+    const regularity = values.get("regularity");
+    if (start === null || start > today || (cycleDays !== null && !validCycleLength(cycleDays)) ||
+      (bleedingDays !== null && (!Number.isInteger(bleedingDays) || bleedingDays < 1 || bleedingDays > 10)) ||
+      !["unknown", "regular", "irregular"].includes(regularity)) {
+      announce("Verifică datele profilului și încearcă din nou.");
+      return;
+    }
+    next = {
+      ...current,
+      periods: [{ id: crypto.randomUUID(), start, end: null, excluded: [] }, ...current.periods],
+      preferences: {
+        ...current.preferences, setupComplete: true,
+        usualCycleDays: cycleDays, usualBleedingDays: bleedingDays, regularity,
+      },
+    };
+    message = "Profilul salvat. Estimările viitoare sunt orientative.";
+  } else if (form.id === "cycle-profile-form") {
+    const cycleValue = values.get("cycleDays");
+    const bleedingValue = values.get("bleedingDays");
+    const cycleDays = cycleValue ? Number(cycleValue) : null;
+    const bleedingDays = bleedingValue ? Number(bleedingValue) : null;
+    const regularity = values.get("regularity");
+    const updatedStart = values.get("lastPeriod") ? toDay(values.get("lastPeriod")) : null;
+    if ((cycleDays !== null && !validCycleLength(cycleDays)) ||
+      (bleedingDays !== null && (!Number.isInteger(bleedingDays) || bleedingDays < 1 || bleedingDays > 10)) ||
+      !["unknown", "regular", "irregular"].includes(regularity) ||
+      (values.get("lastPeriod") && (updatedStart === null || updatedStart > today))) return;
+    let periods = current.periods;
+    if (updatedStart !== null) {
+      const lastPeriod = [...current.periods].filter(({ start }) => start <= today).sort((a, b) => b.start - a.start)[0];
+      if (lastPeriod) {
+        const shift = updatedStart - lastPeriod.start;
+        const updatedEnd = lastPeriod.end === null ? null : lastPeriod.end + shift;
+        const overlaps = current.periods.some((period) => period.id !== lastPeriod.id &&
+          period.start <= (updatedEnd ?? updatedStart) && (period.end ?? period.start) >= updatedStart);
+        if (updatedEnd !== null && (updatedEnd < updatedStart || updatedEnd > today) || overlaps) {
+          announce("Data începutului intră în conflict cu o altă menstruație înregistrată.");
+          return;
+        }
+        periods = current.periods.map((period) => period.id === lastPeriod.id ? {
+          ...period,
+          start: updatedStart,
+          end: updatedEnd,
+          excluded: (period.excluded ?? []).map((day) => day + shift),
+        } : period);
+      }
+    }
+    next = {
+      ...current,
+      periods,
+      preferences: { ...current.preferences, usualCycleDays: cycleDays, usualBleedingDays: bleedingDays, regularity, setupComplete: true },
+    };
+    message = "Profilul ciclului a fost actualizat.";
+  } else if (form.id === "reminder-settings-form") {
+    const reminders = Object.fromEntries(["period", "fertile", "ovulation", "delay", "daily"].map((name) => [name, values.has(name)]));
+    const days = Number(values.get("reminderDays"));
+    if (!Number.isInteger(days) || days < 1 || days > 7) return;
+    next = {
+      ...current,
+      preferences: { ...current.preferences, reminders, reminderDays: days, discreetNotifications: values.has("discreet") },
+    };
+    message = "Setările notificărilor au fost salvate.";
   } else if (form.id === "delete-form") {
     if (deletionId !== null) {
       next = { ...current, periods: current.periods.filter(({ id }) => id !== deletionId) };
@@ -1115,6 +1348,21 @@ page.addEventListener("keydown", (event) => {
     next.focus();
   }
 });
+let calendarSwipeStart = null;
+page.addEventListener("pointerdown", (event) => {
+  if (!["touch", "pen"].includes(event.pointerType) || location.hash !== "#calendar" ||
+    !event.target.closest(".month-card, .calendar-year-card, .calendar-month")) return;
+  calendarSwipeStart = { x: event.clientX, y: event.clientY };
+});
+page.addEventListener("pointerup", (event) => {
+  if (!calendarSwipeStart) return;
+  const deltaX = event.clientX - calendarSwipeStart.x;
+  const deltaY = event.clientY - calendarSwipeStart.y;
+  calendarSwipeStart = null;
+  if (Math.abs(deltaX) > 60 && Math.abs(deltaX) > Math.abs(deltaY) * 1.3) shiftMonth(deltaX < 0 ? 1 : -1);
+});
+page.addEventListener("pointercancel", () => { calendarSwipeStart = null; });
 applyTheme();
 render();
+showInitialSetup();
 void together.refresh();

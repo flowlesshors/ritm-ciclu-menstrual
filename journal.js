@@ -8,12 +8,17 @@ export const journalSections = {
   mood: "Dispoziție",
   energy: "Energie",
   sleep: "Somn",
+  cervicalMucus: "Secreții cervicale",
+  basalTemperature: "Temperatură bazală",
+  ovulationTest: "Test de ovulație",
 };
 export const defaultShortcuts = ["symptoms", "flow", "pain", "energy"];
 const flows = ["Spotting", "Redus", "Mediu", "Abundent"];
 const moods = ["Calmă", "Bine", "Sensibilă", "Iritabilă", "Tristă"];
 const energy = ["Scăzută", "Medie", "Ridicată"];
 const sleep = ["Slab", "Acceptabil", "Odihnitor"];
+const cervicalMucus = ["Uscat", "Lipicios", "Cremos", "Apos", "Albuș de ou"];
+const ovulationTests = ["Negativ", "Pozitiv"];
 const impacts = ["Deloc", "Puțin", "Mult", "Nu mi-am putut continua activitățile"];
 const painLevels = Array.from({ length: 11 }, (_, index) => String(index));
 
@@ -52,6 +57,9 @@ export function journalFields(entry, shortcuts, disabled = false) {
     mood: field("Dispoziție", "mood", moods, entry.mood),
     energy: field("Energie", "energy", energy, entry.energy),
     sleep: field("Somn", "sleep", sleep, entry.sleep),
+    cervicalMucus: field("Secreții cervicale", "cervicalMucus", cervicalMucus, entry.cervicalMucus),
+    basalTemperature: `<label class="field">Temperatură bazală (°C)<input name="basalTemperature" type="number" inputmode="decimal" min="30" max="45" step="0.01" value="${escapeHtml(entry.basalTemperature ?? "")}" placeholder="Opțional"></label>`,
+    ovulationTest: field("Test de ovulație", "ovulationTest", ovulationTests, entry.ovulationTest),
   };
   const more = Object.keys(fields).filter((name) => !shortcuts.includes(name));
   const hasMoreValues = more.some((name) => name === "symptoms"
@@ -70,6 +78,9 @@ export function journalFields(entry, shortcuts, disabled = false) {
 export function readJournalEntry(values) {
   const selectedSymptoms = symptoms.filter((symptom) => values.getAll("symptom").includes(symptom));
   const pain = values.get("pain");
+  const temperature = String(values.get("basalTemperature") ?? "");
+  const basalTemperature = temperature && Number.isFinite(Number(temperature)) &&
+    Number(temperature) >= 30 && Number(temperature) <= 45 ? Number(temperature) : null;
   const entry = {
     symptoms: selectedSymptoms,
     noSymptoms: values.has("no-symptoms") && !selectedSymptoms.length,
@@ -77,12 +88,16 @@ export function readJournalEntry(values) {
     mood: String(values.get("mood") ?? ""),
     energy: String(values.get("energy") ?? ""),
     sleep: String(values.get("sleep") ?? ""),
+    cervicalMucus: cervicalMucus.includes(values.get("cervicalMucus")) ? String(values.get("cervicalMucus")) : "",
+    basalTemperature,
+    ovulationTest: ovulationTests.includes(values.get("ovulationTest")) ? String(values.get("ovulationTest")) : "",
     pain: painLevels.includes(pain) ? Number(pain) : null,
     impact: String(values.get("impact") ?? ""),
     notes: String(values.get("notes") ?? "").trim(),
   };
   return selectedSymptoms.length || entry.noSymptoms || entry.pain !== null ||
-    [entry.flow, entry.mood, entry.energy, entry.sleep, entry.impact, entry.notes].some(Boolean) ? entry : null;
+    [entry.flow, entry.mood, entry.energy, entry.sleep, entry.cervicalMucus, entry.ovulationTest, entry.impact, entry.notes].some(Boolean) ||
+    entry.basalTemperature !== null ? entry : null;
 }
 
 export function compareCycles(ordered, journal, symptom, today) {

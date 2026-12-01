@@ -23,12 +23,12 @@
   --forecast-line: #bd8567;
   --forecast-center-bg: #f7d5bf;
   --forecast-center-line: #a9654c;
-  --ovulation-bg: #d5ece1;
-  --ovulation-ink: #114b3d;
-  --ovulation-line: #378672;
-  --fertile-bg: #dcece4;
+  --ovulation-bg: #28824f;
+  --ovulation-ink: #fff;
+  --ovulation-line: #17653b;
+  --fertile-bg: #d7eed9;
   --fertile-line: #6cb5a5;
-  --follicular-bg: #dcebe1;
+  --follicular-bg: #dcecff;
   --luteal-bg: #ebe2f4;
   --phase-line: #8c83c2;
   --danger: #924334;
@@ -104,11 +104,11 @@
   --forecast-line: #c5967e;
   --forecast-center-bg: #624237;
   --forecast-center-line: #e8a485;
-  --ovulation-bg: #21453f;
-  --ovulation-ink: #c9f7e8;
-  --ovulation-line: #74c4af;
-  --fertile-bg: #273c3d;
-  --follicular-bg: #29433b;
+  --ovulation-bg: #267c4e;
+  --ovulation-ink: #e2ffec;
+  --ovulation-line: #8bd1a2;
+  --fertile-bg: #294b39;
+  --follicular-bg: #2b3d55;
   --luteal-bg: #40344b;
   --danger: #ffb6a5;
   --danger-ink: #3e2321;
@@ -215,10 +215,14 @@ button:disabled { cursor: default; opacity: .52; filter: none; }
 .month-day { position: relative; border: 1px solid transparent; border-radius: 8px; background: var(--background); min-height: clamp(42px, 7vw, 58px); padding: 0; }
 .recorded { background: var(--period-bg); color: var(--period-ink); }
 .continuation { background: var(--continued-bg); color: var(--period-ink); border: 1px dotted var(--period-line); }
+.forecast-period { background: color-mix(in srgb, var(--period-bg) 46%, transparent); color: var(--period-ink); border: 1px dashed var(--period-line); }
 .forecast { background: var(--forecast-bg); color: var(--forecast-ink); border: 1px dashed var(--forecast-line); }
 .forecast-center { background: var(--forecast-center-bg); color: var(--period-ink); border: 2px dotted var(--forecast-center-line); font-weight: 700; }
+.month-day.forecast-period.forecast-center { background: color-mix(in srgb, var(--period-bg) 46%, transparent); color: var(--period-ink); border: 2px dotted var(--period-line); }
 .ovulation { background: var(--ovulation-bg); color: var(--ovulation-ink); border: 2px solid var(--ovulation-line); border-radius: 12px; font-weight: 720; }
-.fertile { background: var(--fertile-bg); color: var(--ovulation-ink); }
+.fertile { background: color-mix(in srgb, var(--fertile-bg) 62%, transparent); color: var(--ovulation-ink); border: 1px dashed var(--fertile-line); }
+.fertile-overlap.phase-follicular { background: linear-gradient(to bottom, color-mix(in srgb, var(--fertile-bg) 62%, transparent) 0 74%, var(--follicular-bg) 74%); }
+.fertile-overlap.phase-luteal { background: linear-gradient(to bottom, color-mix(in srgb, var(--fertile-bg) 62%, transparent) 0 74%, var(--luteal-bg) 74%); }
 .follicular { background: var(--follicular-bg); }
 .luteal { background: var(--luteal-bg); }
 [aria-current="date"] { box-shadow: inset 0 0 0 2px var(--accent); }
@@ -226,6 +230,14 @@ button:disabled { cursor: default; opacity: .52; filter: none; }
 .legend { display: flex; flex-wrap: wrap; gap: 7px 14px; margin-top: 17px; font-size: 12px; }
 .legend span { display: inline-flex; align-items: center; gap: 5px; }
 .legend span i { width: 11px; height: 11px; border-radius: 3px; }
+.legend i.recorded { background: var(--period-bg); }
+.legend i.forecast-period { background: color-mix(in srgb, var(--period-bg) 46%, transparent); border: 1px dashed var(--period-line); }
+.legend i.forecast { background: var(--forecast-bg); border: 1px dashed var(--forecast-line); }
+.legend i.follicular { background: var(--follicular-bg); }
+.legend i.luteal { background: var(--luteal-bg); }
+.legend i.fertile { background: var(--fertile-bg); }
+.legend i.ovulation { background: var(--ovulation-bg); }
+.legend-current i { border: 2px solid var(--accent); background: transparent; }
 .calendar-actions { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 13px; }
 .caveat { margin-top: 10px; font-size: 13px; }
 
@@ -235,7 +247,10 @@ button:disabled { cursor: default; opacity: .52; filter: none; }
 .field { min-width: 0; display: grid; gap: 5px; font-weight: 650; font-size: 13px; }
 .field input, .field select, .field textarea { width: 100%; padding: 9px; min-height: 40px; border: 1px solid var(--border); border-radius: 8px; background: var(--background); color: var(--ink); font-weight: 400; }
 .form-grid, .stats-grid, .history-grid, .settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; }
-.stats-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.stats-grid { grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); }
+.month-card, .calendar-year-card { touch-action: pan-y; }
+.today-metrics { grid-column: 1 / -1; }
+.setup-form .dialog-actions { margin-top: 5px; }
 .stats-grid h2 { font: 650 14px/1.3 system-ui, sans-serif; }
 .stats-grid strong { display: block; margin-top: 8px; font: 28px/1 var(--serif); letter-spacing: -.05em; }
 fieldset { padding: 0; margin: 0; border: 0; }
@@ -270,6 +285,13 @@ legend { padding: 0; margin-bottom: 7px; font-weight: 650; font-size: 13px; }
 #cycle-length-form { margin-top: 16px; }
 #cycle-length-form input { max-width: 235px; }
 #cycle-length-form button { margin-top: 8px; }
+#cycle-profile-form, #initial-setup-form, #reminder-settings-form { display: grid; gap: 12px; margin-top: 14px; }
+#cycle-profile-form .field, #initial-setup-form .field, #reminder-settings-form > .field { max-width: 340px; }
+.setup-dialog { max-width: 540px; }
+.setup-form { margin-top: 13px; }
+.today-metrics { padding: 16px; }
+.today-metrics h2 { font-size: 15px; }
+.today-metrics .forecast-facts { margin-top: 8px; }
 .settings-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; }
 
 dialog { max-width: 440px; width: calc(100% - 28px); padding: 20px; border: 1px solid var(--border); border-radius: 14px; color: var(--ink); background: var(--paper); }

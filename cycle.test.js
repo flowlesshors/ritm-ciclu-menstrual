@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { applyPeriodDayEdits, describeDay, historyFor, periodEditLimit, recordedOn, suggestedPeriodEdits, toDay, toISO } from "./cycle.js";
-import { compareCycles, reportRows } from "./journal.js";
+import { compareCycles, journalFields, readJournalEntry, reportRows } from "./journal.js";
 import { sharedCalendar } from "./together.js";
 
 const record = (date, duration = 5) => {
@@ -28,7 +28,7 @@ test("starts with a reported length or one measured interval and refines the pre
   assert.equal(insights.typical, 28);
   assert.equal(toISO(insights.forecast.from), "2026-12-11");
   assert.equal(toISO(insights.forecast.to), "2026-12-15");
-  assert.equal(describeDay(records, insights, today, false), null);
+  assert.equal(describeDay(records, insights, today, false).type, "follicular");
   assert.equal(describeDay(records, insights, today, true).type, "fertile");
   assert.equal(describeDay(records, insights, toDay("2026-11-29"), true).type, "ovulation");
   assert.equal(describeDay(records, insights, records[2].start, true).type, "recorded");
@@ -47,7 +47,7 @@ test("provides an initial, clearly limited estimate after the first period is re
   assert.equal(toISO(forecast.to), "2026-12-18");
   assert.equal(toISO(forecast.fertility.ovulation), "2026-11-29");
   assert.equal(toISO(forecast.fertility.from), "2026-11-24");
-  assert.equal(toISO(forecast.fertility.to), "2026-11-29");
+  assert.equal(toISO(forecast.fertility.to), "2026-11-30");
   assert.equal(describeDay(records, insights, toDay("2026-11-29"), true).type, "ovulation");
   assert.equal(describeDay(records, insights, toDay("2026-11-24"), true).type, "fertile");
 });
@@ -60,7 +60,7 @@ test("labels recorded bleeding, both cycle phases, ovulation, and the next-perio
   assert.equal(describeDay(records, insights, toDay("2026-11-17"), true).type, "recorded");
   assert.equal(describeDay(records, insights, toDay("2026-11-23"), true).type, "follicular");
   assert.equal(describeDay(records, insights, toDay("2026-11-29"), true).type, "ovulation");
-  assert.equal(describeDay(records, insights, toDay("2026-11-30"), true).type, "luteal");
+  assert.equal(describeDay(records, insights, toDay("2026-11-30"), true).phase, "luteal");
   assert.equal(describeDay(records, insights, toDay("2026-12-08"), true).type, "forecast");
   assert.match(describeDay(records, insights, toDay("2026-12-08"), true).label, /Început posibil/);
 });
@@ -71,19 +71,24 @@ test("does not invent an end date and withholds expired predictions", () => {
   assert.equal(recordedOn(records, records[2].start + 1), undefined);
   assert.equal(toISO(historyFor(records, today).forecast.fertility.ovulation), "2026-11-29");
   assert.equal(historyFor(records, toDay("2026-12-16")).reason, "expired");
+  const stale = historyFor([record("2026-08-01")], toDay("2026-10-15"));
+  assert.equal(stale.reason, "expired");
+  assert.equal(stale.forecast, null);
+  assert.deepEqual(stale.projections, []);
 });
 
 test("widens the possible start range when measured intervals vary substantially", () => {
   const records = [record("2026-08-07"), record("2026-09-03"), record("2026-10-01"), record("2026-11-27", null)];
   const insights = historyFor(records, toDay("2026-11-28"));
-  assert.equal(toISO(insights.forecast.center), "2026-12-25");
-  assert.equal(toISO(insights.forecast.from), "2026-12-22");
-  assert.equal(toISO(insights.forecast.to), "2027-01-25");
+  assert.equal(insights.typical, 37);
+  assert.equal(toISO(insights.forecast.center), "2027-01-03");
+  assert.equal(toISO(insights.forecast.from), "2026-12-19");
+  assert.equal(toISO(insights.forecast.to), "2027-01-28");
   assert.equal(insights.forecast.limited, true);
-  assert.equal(toISO(insights.forecast.fertility.ovulation), "2026-12-11");
-  assert.equal(insights.forecast.fertility.from, null);
-  assert.equal(describeDay(records, insights, toDay("2026-12-11"), true).type, "ovulation");
-  assert.equal(describeDay(records, insights, toDay("2026-12-25"), true).center, true);
+  assert.equal(toISO(insights.forecast.fertility.ovulation), "2026-12-20");
+  assert.equal(toISO(insights.forecast.fertility.from), "2026-12-15");
+  assert.equal(toISO(insights.forecast.fertility.to), "2026-12-21");
+  assert.equal(describeDay(records, insights, toDay("2026-12-20"), true).type, "ovulation");
 });
 
 test("can edit a single day inside a recorded period without creating a false cycle", () => {
@@ -122,7 +127,7 @@ test("proposes the start and the next four days across a month boundary", () => 
   const insights = historyFor(periods, today);
   assert.equal(describeDay(periods, insights, today, false).type, "recorded");
   assert.equal(describeDay(periods, insights, today + 4, false).type, "continuation");
-  assert.equal(describeDay(periods, insights, today + 5, false), null);
+  assert.equal(describeDay(periods, insights, today + 5, false).type, "follicular");
   assert.equal(insights.usualBleeding, null);
 });
 
@@ -196,4 +201,90 @@ test("reports and sharing expose only the fields and dates selected by the user"
   assert.equal(calendar.forecast, null);
   assert.equal(calendar.fertility, null);
   assert.equal(Object.hasOwn(calendar, "journal"), false);
+});
+
+test("projects the January 2027 example through the next year without treating estimates as history", () => {
+  const start = toDay("2027-01-01");
+  const records = [{ id: "first", start, end: start + 3 }];
+  const insights = historyFor(records, start, 28, { usualBleedingDays: 4, regularity: "regular" });
+
+  assert.deepEqual(insights.projections.slice(0, 3).map(({ start: day, end }) => [toISO(day), toISO(end)]), [
+    ["2027-01-29", "2027-02-01"],
+    ["2027-02-26", "2027-03-01"],
+    ["2027-03-26", "2027-03-29"],
+  ]);
+  const day = (date) => describeDay(records, insights, toDay(date), true);
+  assert.equal(day("2027-01-05").phase, "follicular");
+  assert.deepEqual([day("2027-01-10").type, day("2027-01-10").phase, day("2027-01-10").fertile], ["fertile", "follicular", true]);
+  assert.equal(day("2027-01-15").type, "ovulation");
+  assert.deepEqual([day("2027-01-16").phase, day("2027-01-16").fertile], ["luteal", true]);
+  assert.equal(day("2027-01-29").type, "forecast-period");
+  assert.equal(day("2027-02-12").type, "ovulation");
+  assert.ok(insights.projections.some(({ start: projected }) => projected >= toDay("2027-12-31")));
+  assert.equal(insights.intervals.length, 0);
+});
+
+test("uses the mean of at most six confirmed cycle intervals and never a predicted interval", () => {
+  const dates = ["2026-01-01", "2026-01-22", "2026-02-19", "2026-03-26", "2026-04-23", "2026-05-21", "2026-06-18", "2026-07-16"];
+  const records = dates.map((date) => record(date, 4));
+  const insights = historyFor(records, toDay("2026-07-17"));
+  const expectedLengths = [28, 35, 28, 28, 28, 28];
+  assert.deepEqual(insights.lengths, expectedLengths);
+  assert.equal(insights.typical, 29);
+  assert.equal(insights.forecast.measuredCount, 6);
+  assert.equal(insights.projections[0].start, toDay("2026-08-14"));
+});
+
+test("estimates cycle lengths of 21 and 35 days and widens irregular forecasts", () => {
+  const start = toDay("2027-01-01");
+  for (const cycleDays of [21, 28, 35]) {
+    const insights = historyFor([{ id: String(cycleDays), start, end: start + 3 }], start, cycleDays, {
+      usualBleedingDays: 4, regularity: "regular",
+    });
+    assert.equal(insights.forecast.center, start + cycleDays);
+    assert.equal(insights.projections[0].end - insights.projections[0].start + 1, 4);
+  }
+  const regular = historyFor([{ id: "r", start, end: start + 3 }], start, 28, { regularity: "regular" });
+  const irregular = historyFor([{ id: "i", start, end: start + 3 }], start, 28, { regularity: "irregular" });
+  assert.ok(irregular.forecast.margin > regular.forecast.margin);
+  assert.equal(irregular.forecast.limited, true);
+});
+
+test("recalculates from an early or late confirmed start and learns regularity from actual cycles", () => {
+  const first = toDay("2027-01-01");
+  const baseline = [{ id: "first", start: first, end: first + 3 }];
+  const earlierStart = toDay("2027-01-27");
+  const earlyRecords = applyPeriodDayEdits(baseline, suggestedPeriodEdits(baseline, earlierStart, 4), () => "early", earlierStart, 4);
+  const early = historyFor(earlyRecords, toDay("2027-01-28"), 28, { usualBleedingDays: 4 });
+  assert.equal(early.lengths[0], 26);
+  assert.equal(early.forecast.center, earlierStart + 26);
+
+  const laterStart = toDay("2027-01-31");
+  const lateRecords = applyPeriodDayEdits(baseline, suggestedPeriodEdits(baseline, laterStart, 4), () => "late", laterStart, 4);
+  const late = historyFor(lateRecords, toDay("2027-02-01"), 28, { usualBleedingDays: 4 });
+  assert.equal(late.lengths[0], 30);
+  assert.equal(late.forecast.center, laterStart + 30);
+  assert.equal(late.intervals.length, 1);
+  assert.equal(late.projections[0].start, late.forecast.center);
+
+  const variable = [record("2026-01-01"), record("2026-01-29"), record("2026-02-26"), record("2026-04-04")];
+  assert.equal(historyFor(variable, toDay("2026-04-05")).regularity, "irregular");
+  assert.equal(historyFor([record("2026-01-01"), record("2026-01-29"), record("2026-02-26")], toDay("2026-02-27")).regularity, "regular");
+});
+
+test("stores the additional private daily observations and renders them as optional journal fields", () => {
+  const values = new URLSearchParams({
+    cervicalMucus: "Apos",
+    basalTemperature: "36.54",
+    ovulationTest: "Pozitiv",
+  });
+  const entry = readJournalEntry(values);
+  assert.equal(entry.cervicalMucus, "Apos");
+  assert.equal(entry.basalTemperature, 36.54);
+  assert.equal(entry.ovulationTest, "Pozitiv");
+  assert.equal(readJournalEntry(new URLSearchParams({ basalTemperature: "99" })), null);
+  const html = journalFields(entry, []);
+  assert.match(html, /name="cervicalMucus"/);
+  assert.match(html, /name="basalTemperature"/);
+  assert.match(html, /name="ovulationTest"/);
 });
