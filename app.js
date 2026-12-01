@@ -5,7 +5,7 @@ import { mountTodayCharts } from "./today-chart.js";
 
 const key = "ritm-web.v1";
 const themeKey = "ritm-web.theme";
-const themes = { salvie: "Salvie", lavanda: "Lavandă", piersica: "Piersică", ocean: "Ocean", noapte: "Noapte" };
+const themes = { salvie: "Salvie", lavanda: "Lavandă", piersica: "Piersică", ocean: "Ocean", luminoasa: "Luminoasă", noapte: "Noapte" };
 const defaults = () => ({
   periods: [], journal: {},
   preferences: {
@@ -437,7 +437,8 @@ function renderMonthGrid(current, insights, { start, end, offset }, selection = 
         const dayDescription = edit === true ? markedLabel : edit === false ? "Zi scoasă din selecție" : info?.label;
         const label = [formatDay(day, { dateStyle: "full" }), dayDescription, info?.cycleDay ? `ziua ${info.cycleDay} a ciclului` : "", info?.fertile ? "în fereastra fertilă estimată" : "", matches ? calendarSymptom : hasJournal ? "notiță în jurnal" : ""].filter(Boolean).join(", ");
         const focus = selection ? `tabindex="-1" aria-pressed="${selected}"` : roving ? `tabindex="${day === viewedDay ? 0 : -1}"` : "";
-        return `<button type="button" class="month-day ${type} ${center} ${phase} ${fertileOverlay} ${matches ? "symptom-match" : ""}" data-action="${action}" data-day="${day}" ${day === today ? 'aria-current="date"' : ""} ${focus} ${selection && day > selection.limit ? "disabled" : ""} aria-label="${escape(label)}"><span class="month-day-number">${index + 1}</span>${marker}${hasJournal ? '<i class="dot" aria-hidden="true"></i>' : ""}</button>`;
+        const selectedDay = !selection && roving && day === viewedDay ? 'data-selected="true"' : "";
+        return `<button type="button" class="month-day ${type} ${center} ${phase} ${fertileOverlay} ${matches ? "symptom-match" : ""}" data-action="${action}" data-day="${day}" ${day === today ? 'aria-current="date"' : ""} ${selectedDay} ${focus} ${selection && day > selection.limit ? "disabled" : ""} aria-label="${escape(label)}"><span class="month-day-number">${index + 1}</span>${marker}${hasJournal ? '<i class="dot" aria-hidden="true"></i>' : ""}</button>`;
       }).join("")}</div>`;
 }
 
