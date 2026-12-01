@@ -4,7 +4,6 @@ const dayFormatters = new Map();
 const suggestedPeriodDays = 5;
 const defaultCycleDays = 28;
 const defaultBleedingDays = 5;
-const forecastHorizonDays = 366;
 
 export function toDay(date) {
   if (!datePattern.test(date)) return null;
@@ -85,8 +84,9 @@ export function historyFor(records, today, usualCycleDays = null, profile = {}) 
     ovulation,
   } : null;
   const bleedingDays = profile.usualBleedingDays ?? usualBleeding ?? defaultBleedingDays;
+  const forecastEnd = toDay(`${Number(toISO(today).slice(0, 4)) + 1}-12-31`);
   const projections = [];
-  for (let index = 1, start = center; start <= today + forecastHorizonDays && index <= 40; index++) {
+  for (let index = 1, start = center; start <= forecastEnd; index++) {
     const projectionFrom = Math.max(lastLogged + 1,
       start + index * (shortest - referenceLength) - margin);
     const projectionTo = start + index * (longest - referenceLength) + margin;
@@ -195,7 +195,7 @@ export function describeDay(records, insights, day, showFertility) {
   const projected = insights.projections.find(({ start, end }) => day >= start && day <= end);
   const anchors = [
     ...insights.ordered.map(({ start, end }) => ({ start, end, confirmed: true })),
-    ...insights.projections.map(({ start, end }) => ({ start, end, confirmed: false })),
+    ...insights.projections.map(({ start, end, cycleLength }) => ({ start, end, cycleLength, confirmed: false })),
   ].sort((a, b) => a.start - b.start);
   let anchorIndex = -1;
   for (let index = 0; index < anchors.length; index++) {
@@ -204,7 +204,9 @@ export function describeDay(records, insights, day, showFertility) {
   }
   const anchor = anchorIndex >= 0 ? anchors[anchorIndex] : null;
   const nextAnchor = anchors[anchorIndex + 1] ?? null;
-  const nextStart = nextAnchor?.start ?? (anchor && insights.forecast ? insights.forecast.center : null);
+  const nextStart = nextAnchor?.start ?? (anchor?.confirmed
+    ? insights.forecast?.center ?? null
+    : anchor ? anchor.start + anchor.cycleLength : null);
   const cycleLength = anchor && nextStart !== null ? nextStart - anchor.start : null;
   const cycleDay = anchor ? day - anchor.start + 1 : null;
   const ovulation = cycleLength === null ? null : anchor.start + cycleLength - 14;

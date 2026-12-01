@@ -224,6 +224,24 @@ test("projects the January 2027 example through the next year without treating e
   assert.equal(insights.intervals.length, 0);
 });
 
+test("covers every date of the next calendar year with period or phase estimates", () => {
+  const records = [record("2026-11-10", 4)];
+  const insights = historyFor(records, toDay("2026-12-01"), 28, {
+    usualBleedingDays: 4, regularity: "regular",
+  });
+  const firstDay = toDay("2027-01-01");
+  const lastDay = toDay("2027-12-31");
+
+  assert.equal(toISO(insights.projections.at(-1).start), "2027-12-07");
+  assert.equal(describeDay(records, insights, firstDay, true)?.phase, "luteal");
+  assert.equal(describeDay(records, insights, lastDay, true)?.phase, "luteal");
+  for (let day = firstDay; day <= lastDay; day++) {
+    const info = describeDay(records, insights, day, true);
+    assert.ok(info, `Missing estimate for ${toISO(day)}`);
+    assert.ok(["follicular", "luteal"].includes(info.phase), `Missing phase for ${toISO(day)}`);
+  }
+});
+
 test("uses the mean of at most six confirmed cycle intervals and never a predicted interval", () => {
   const dates = ["2026-01-01", "2026-01-22", "2026-02-19", "2026-03-26", "2026-04-23", "2026-05-21", "2026-06-18", "2026-07-16"];
   const records = dates.map((date) => record(date, 4));
