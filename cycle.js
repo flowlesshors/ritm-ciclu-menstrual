@@ -143,15 +143,13 @@ export function registrationCanAdvance({ annual, editing, year, monthStart, mont
   return annual ? year < Number(toISO(limit).slice(0, 4)) : monthEnd <= limit;
 }
 
-export function rangeBandClasses(prefix, active, previousActive, nextActive, column, hasPreviousCell, hasNextCell) {
-  if (!active) return "";
-  const left = previousActive
-    ? hasPreviousCell && column > 0 ? "join-left" : "clip-left"
-    : "start";
-  const right = nextActive
-    ? hasNextCell && column < 6 ? "join-right" : "clip-right"
-    : "end";
-  return `${prefix}-band ${prefix}-${left} ${prefix}-${right}`;
+export function calendarMarkerClass(type) {
+  if (type === "recorded") return "calendar-marker marker-period";
+  if (type === "continuation" || type === "forecast-period") {
+    return "calendar-marker marker-period marker-estimated";
+  }
+  if (type === "ovulation") return "calendar-marker marker-ovulation marker-estimated";
+  return "";
 }
 
 export function applyPeriodDayEdits(records, edits, makeId, suggestedStart = null, periodDays = suggestedPeriodDays) {

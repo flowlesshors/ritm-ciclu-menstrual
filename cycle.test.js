@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyPeriodDayEdits, describeDay, formatForecastDate, historyFor, periodEditLimit, rangeBandClasses, recordedOn, registrationCanAdvance, suggestedPeriodEdits, toDay, toISO } from "./cycle.js";
+import { applyPeriodDayEdits, calendarMarkerClass, describeDay, formatForecastDate, historyFor, periodEditLimit, recordedOn, registrationCanAdvance, suggestedPeriodEdits, toDay, toISO } from "./cycle.js";
 import { compareCycles, journalFields, readJournalEntry, reportRows } from "./journal.js";
 import { sharedCalendar } from "./together.js";
 
@@ -40,34 +40,12 @@ test("period editing can browse future months and years without extending select
   }), false);
 });
 
-test("calendar range bands stay continuous across weeks and clip at month boundaries", () => {
-  const bandInMonth = (prefix, date, rangeStart, rangeEnd, monthStart, monthEnd) => {
-    const day = toDay(date);
-    const first = toDay(monthStart);
-    const last = toDay(monthEnd);
-    const column = ((new Date(first * 86_400_000).getUTCDay() + 6) % 7 + day - first) % 7;
-    return rangeBandClasses(prefix, day >= toDay(rangeStart) && day <= toDay(rangeEnd),
-      day > toDay(rangeStart), day < toDay(rangeEnd), column, day > first, day < last);
-  };
-  const bleedingStart = "2026-01-30";
-  const bleedingEnd = "2026-02-03";
-  assert.equal(bandInMonth("bleeding", bleedingStart, bleedingStart, bleedingEnd, "2026-01-01", "2026-01-31"),
-    "bleeding-band bleeding-start bleeding-join-right");
-  assert.equal(bandInMonth("bleeding", "2026-01-31", bleedingStart, bleedingEnd, "2026-01-01", "2026-01-31"),
-    "bleeding-band bleeding-join-left bleeding-clip-right");
-  assert.equal(bandInMonth("bleeding", "2026-02-01", bleedingStart, bleedingEnd, "2026-02-01", "2026-02-28"),
-    "bleeding-band bleeding-clip-left bleeding-clip-right");
-  assert.equal(bandInMonth("bleeding", bleedingEnd, bleedingStart, bleedingEnd, "2026-02-01", "2026-02-28"),
-    "bleeding-band bleeding-join-left bleeding-end");
-
-  const fertileStart = "2026-12-27";
-  const fertileEnd = "2027-01-02";
-  assert.equal(bandInMonth("fertile", fertileStart, fertileStart, fertileEnd, "2026-12-01", "2026-12-31"),
-    "fertile-band fertile-start fertile-clip-right");
-  assert.equal(bandInMonth("fertile", "2027-01-01", fertileStart, fertileEnd, "2027-01-01", "2027-01-31"),
-    "fertile-band fertile-clip-left fertile-join-right");
-  assert.equal(bandInMonth("fertile", fertileEnd, fertileStart, fertileEnd, "2027-01-01", "2027-01-31"),
-    "fertile-band fertile-join-left fertile-end");
+test("calendar markers distinguish confirmed bleeding from estimated bleeding and ovulation", () => {
+  assert.equal(calendarMarkerClass("recorded"), "calendar-marker marker-period");
+  assert.equal(calendarMarkerClass("continuation"), "calendar-marker marker-period marker-estimated");
+  assert.equal(calendarMarkerClass("forecast-period"), "calendar-marker marker-period marker-estimated");
+  assert.equal(calendarMarkerClass("ovulation"), "calendar-marker marker-ovulation marker-estimated");
+  assert.equal(calendarMarkerClass("fertile"), "");
 });
 
 test("starts with a reported length or one measured interval and refines the prediction from history", () => {

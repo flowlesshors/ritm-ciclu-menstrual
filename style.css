@@ -14,24 +14,29 @@
   --cycle-bg: #214c3d;
   --cycle-ink: #fffaf0;
   --cycle-highlight: #ebbe9f;
-  --period-bg: #f2c9bc;
-  --period-ink: #642d23;
-  --period-line: #aa5f4f;
-  --continued-bg: #f9e5de;
+  --period-bg: #ff6384;
+  --period-ink: #4a1022;
+  --period-line: #d92752;
+  --continued-bg: #ffe2e9;
   --forecast-bg: #fbebdf;
   --forecast-ink: #633f2c;
   --forecast-line: #bd8567;
   --forecast-center-bg: #f7d5bf;
   --forecast-center-line: #a9654c;
-  --ovulation-bg: #28824f;
-  --ovulation-ink: #fff;
-  --ovulation-line: #17653b;
-  --fertile-bg: #d7eed9;
-  --fertile-line: #6cb5a5;
-  --fertile-band-line: #1f66c2;
-  --follicular-bg: #dcecff;
-  --luteal-bg: #ebe2f4;
-  --phase-line: #8c83c2;
+  --ovulation-bg: #ff9638;
+  --ovulation-ink: #472205;
+  --ovulation-line: #d96a0f;
+  --fertile-bg: #c8ef3d;
+  --fertile-ink: #2b390d;
+  --fertile-line: #82a900;
+  --fertile-marker: #83aa00;
+  --follicular-bg: #48d6ca;
+  --follicular-ink: #073b38;
+  --follicular-line: #078c84;
+  --luteal-bg: #b487ed;
+  --luteal-ink: #2c1742;
+  --luteal-line: #7740b3;
+  --phase-line: #7740b3;
   --danger: #924334;
   --danger-ink: #fff;
 }
@@ -96,22 +101,28 @@
   --cycle-bg: #303651;
   --cycle-ink: #fcf7ff;
   --cycle-highlight: #d5c5ff;
-  --period-bg: #653c49;
-  --period-ink: #ffdfd9;
-  --period-line: #d28c9a;
+  --period-bg: #a83558;
+  --period-ink: #fff0f4;
+  --period-line: #ff89a7;
   --continued-bg: #4f3541;
   --forecast-bg: #46362f;
   --forecast-ink: #ffdac1;
   --forecast-line: #c5967e;
   --forecast-center-bg: #624237;
   --forecast-center-line: #e8a485;
-  --ovulation-bg: #267c4e;
-  --ovulation-ink: #e2ffec;
-  --ovulation-line: #8bd1a2;
-  --fertile-bg: #294b39;
-  --fertile-band-line: #7eb7ff;
-  --follicular-bg: #2b3d55;
-  --luteal-bg: #40344b;
+  --ovulation-bg: #db7923;
+  --ovulation-ink: #211407;
+  --ovulation-line: #ffb364;
+  --fertile-bg: #637f1f;
+  --fertile-ink: #fff;
+  --fertile-line: #badc4c;
+  --fertile-marker: #c9ef4f;
+  --follicular-bg: #146c6a;
+  --follicular-ink: #edfffa;
+  --follicular-line: #69e5d7;
+  --luteal-bg: #634083;
+  --luteal-ink: #fff5ff;
+  --luteal-line: #c99af1;
   --danger: #ffb6a5;
   --danger-ink: #3e2321;
 }
@@ -212,9 +223,14 @@ button:disabled { cursor: default; opacity: .52; filter: none; }
 .month-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 17px; gap: 8px; }
 .month-heading h2::first-letter { text-transform: uppercase; }
 .arrow { min-width: 37px; min-height: 37px; border: 1px solid var(--border); border-radius: 8px; background: var(--background); font: 26px/1 var(--serif); }
-.month-grid { --day-gap: 5px; --day-gap-half: 2.5px; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--day-gap); }
+.month-grid { --day-gap: 5px; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--day-gap); }
 .weekday { padding-bottom: 3px; text-align: center; font-size: 12px; font-weight: 650; color: var(--muted); }
-.month-day { position: relative; border: 1px solid transparent; border-radius: 8px; background: var(--background); min-height: clamp(42px, 7vw, 58px); padding: 0; }
+.month-day { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; border: 1px solid transparent; border-radius: 8px; background: var(--background); min-height: clamp(42px, 7vw, 58px); padding: 0; }
+.month-day-number { line-height: 1; }
+.calendar-marker { width: 9px; height: 9px; flex: 0 0 auto; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 1px 3px rgb(0 0 0 / 45%); }
+.marker-period { background: var(--period-line); }
+.marker-ovulation { background: var(--ovulation-line); }
+.marker-estimated { opacity: .7; }
 .recorded { background: var(--period-bg); color: var(--period-ink); }
 .continuation { background: var(--continued-bg); color: var(--period-ink); border: 1px dotted var(--period-line); }
 .forecast-period { background: color-mix(in srgb, var(--period-bg) 46%, transparent); color: var(--period-ink); border: 1px dashed var(--period-line); }
@@ -222,23 +238,24 @@ button:disabled { cursor: default; opacity: .52; filter: none; }
 .forecast-center { background: var(--forecast-center-bg); color: var(--period-ink); border: 2px dotted var(--forecast-center-line); font-weight: 700; }
 .month-day.forecast-period.forecast-center { background: color-mix(in srgb, var(--period-bg) 46%, transparent); color: var(--period-ink); border: 2px dotted var(--period-line); }
 .ovulation { background: var(--ovulation-bg); color: var(--ovulation-ink); border: 2px solid var(--ovulation-line); border-radius: 12px; font-weight: 720; }
-.fertile { background: color-mix(in srgb, var(--fertile-bg) 62%, transparent); color: var(--ovulation-ink); border: 1px dashed var(--fertile-line); }
+.fertile { background: color-mix(in srgb, var(--fertile-bg) 62%, transparent); color: var(--fertile-ink); border: 1px dashed var(--fertile-line); }
 .fertile-overlap.phase-follicular { background: linear-gradient(to bottom, color-mix(in srgb, var(--fertile-bg) 62%, transparent) 0 74%, var(--follicular-bg) 74%); }
 .fertile-overlap.phase-luteal { background: linear-gradient(to bottom, color-mix(in srgb, var(--fertile-bg) 62%, transparent) 0 74%, var(--luteal-bg) 74%); }
-.follicular { background: var(--follicular-bg); }
-.luteal { background: var(--luteal-bg); }
+.follicular { background: var(--follicular-bg); color: var(--follicular-ink); }
+.luteal { background: var(--luteal-bg); color: var(--luteal-ink); }
 [aria-current="date"] { box-shadow: inset 0 0 0 2px var(--accent); }
-.dot { position: absolute; z-index: 2; width: 4px; height: 4px; border-radius: 50%; background: var(--accent); bottom: 5px; left: calc(50% - 2px); }
+.dot { position: absolute; z-index: 2; top: 4px; right: 4px; width: 4px; height: 4px; border-radius: 50%; background: var(--accent); }
 .legend { display: flex; flex-wrap: wrap; gap: 7px 14px; margin-top: 17px; font-size: 12px; }
 .legend span { display: inline-flex; align-items: center; gap: 5px; }
 .legend span i { width: 11px; height: 11px; border-radius: 3px; }
-.legend i.recorded { background: var(--period-bg); }
-.legend i.forecast-period { background: color-mix(in srgb, var(--period-bg) 46%, transparent); border: 1px dashed var(--period-line); }
+.legend i.recorded, .legend i.forecast-period, .legend i.ovulation { width: 10px; height: 10px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 1px 3px rgb(0 0 0 / 45%); }
+.legend i.recorded { background: var(--period-line); }
+.legend i.forecast-period { background: var(--period-line); border-style: dashed; opacity: .7; }
 .legend i.forecast { background: var(--forecast-bg); border: 1px dashed var(--forecast-line); }
 .legend i.follicular { background: var(--follicular-bg); }
 .legend i.luteal { background: var(--luteal-bg); }
 .legend i.fertile { background: var(--fertile-bg); }
-.legend i.ovulation { background: var(--ovulation-bg); }
+.legend i.ovulation { background: var(--ovulation-line); opacity: .7; }
 .legend-current i { border: 2px solid var(--accent); background: transparent; }
 .calendar-actions { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 13px; }
 .caveat { margin-top: 10px; font-size: 13px; }
@@ -399,7 +416,7 @@ body:has(.registration-dialog[open]) { overflow: hidden; }
 .registration-year .month-card { width: 100%; padding: 9px; }
 .registration-year h4 { margin: 0 0 7px; font: 18px/1.1 var(--serif); }
 .registration-year h4::first-letter { text-transform: uppercase; }
-.registration-year .month-grid { --day-gap: 3px; --day-gap-half: 1.5px; }
+.registration-year .month-grid { --day-gap: 3px; }
 .registration-year .month-day { min-height: 30px; font-size: 12px; border-radius: 5px; }
 .registration-dialog .month-day:disabled { opacity: .54; cursor: default; filter: none; }
 .registration-dialog .month-day[aria-pressed="true"] {
@@ -464,29 +481,14 @@ body:has(.registration-dialog[open]) { overflow: hidden; }
   line-height: 1.3;
 }
 .phase-chip i { width: 7px; height: 7px; flex: 0 0 auto; border-radius: 50%; }
-.phase-menstruation i { background: var(--period-line); }
-.phase-follicular i { background: var(--phase-line); }
-.phase-fertile i { background: var(--fertile-band-line); }
-.phase-ovulation i { background: var(--ovulation-line); }
-.phase-luteal i { background: var(--phase-line); }
+.calendar-phase-chips .phase-menstruation i { background: var(--period-line); }
+.calendar-phase-chips .phase-follicular i { background: var(--follicular-line); }
+.calendar-phase-chips .phase-fertile i { background: var(--fertile-marker); }
+.calendar-phase-chips .phase-ovulation i { background: var(--ovulation-line); }
+.calendar-phase-chips .phase-luteal i { background: var(--luteal-line); }
 .calendar-month { border: 1px solid var(--border); border-radius: 9px; }
 .calendar-year .month-day { min-height: 33px; }
-.month-day.bleeding-band::after, .month-day.fertile-band::after {
-  position: absolute;
-  z-index: 1;
-  content: "";
-  right: 0;
-  bottom: 6px;
-  left: 0;
-  height: 2px;
-  pointer-events: none;
-}
-.month-day.bleeding-band::after { background: var(--period-line); }
-.month-day.fertile-band::after { background: var(--fertile-band-line); }
-.month-day.bleeding-join-left::after, .month-day.fertile-join-left::after { left: calc(0px - var(--day-gap-half)); }
-.month-day.bleeding-join-right::after, .month-day.fertile-join-right::after { right: calc(0px - var(--day-gap-half)); }
-.month-day.bleeding-start::after, .month-day.fertile-start::after { border-radius: 999px 0 0 999px; }
-.month-day.bleeding-end::after, .month-day.fertile-end::after { border-radius: 0 999px 999px 0; }
+
 .month-day.symptom-match { box-shadow: inset 0 0 0 2px var(--accent); font-weight: 720; }
 .month-day.symptom-match .dot { width: 6px; height: 6px; left: calc(50% - 3px); }
 .symptom-key { background: var(--accent); }
@@ -582,11 +584,12 @@ body:has(.day-dialog[open]) { overflow: hidden; }
   --today-muted: #b9b3bc;
   --today-grid: #363339;
   --today-accent: #d6b9fb;
-  --today-recorded: #f1a0b1;
+  --today-recorded: #ff89a7;
   --today-estimate: #d8bbef;
-  --today-fertility: #b2dbb7;
-  --today-phase: #b298e1;
-  --today-gold: #eed18a;
+  --today-fertility: #c9ef4f;
+  --today-phase: #69e5d7;
+  --today-ovulation: #ffb364;
+  --today-gold: #c99af1;
 }
 :root[data-theme="salvie"] { --today-accent: #bbdec9; }
 :root[data-theme="piersica"] { --today-accent: #f3c1ae; }
@@ -652,7 +655,9 @@ body:has(.day-dialog[open]) { overflow: hidden; }
 [data-tone="recorded"] { --tone: var(--today-recorded); }
 [data-tone="estimate"] { --tone: var(--today-estimate); }
 [data-tone="fertility"] { --tone: var(--today-fertility); }
+[data-tone="ovulation"] { --tone: var(--today-ovulation); }
 [data-tone="phase"] { --tone: var(--today-phase); }
+[data-tone="gold"] { --tone: var(--today-gold); }
 .phase-figure { margin: 15px 0 0; }
 .phase-figure figcaption { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 14px; }
 .phase-figure figcaption span { color: var(--today-muted); font-size: 12px; }
@@ -661,7 +666,7 @@ body:has(.day-dialog[open]) { overflow: hidden; }
 .phase-legend li { display: flex; align-items: center; gap: 4px; }
 .phase-legend li::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--today-recorded); }
 .phase-legend li:nth-child(2)::before { background: var(--today-phase); }
-.phase-legend li:nth-child(3)::before { background: var(--today-fertility); }
+.phase-legend li:nth-child(3)::before { background: var(--today-ovulation); }
 .phase-legend li:nth-child(4)::before { background: var(--today-gold); }
 .today-forecast { border-top: 1px solid var(--today-grid); padding-top: 14px; }
 .today-forecast h2, .today-forecast :is(.forecast-facts dt,.muted) { color: var(--today-muted); }
@@ -742,7 +747,7 @@ body:has(.day-dialog[open]) { overflow: hidden; }
   .calendar-filter input, .calendar-filter select { min-height: 35px; padding: 5px; }
   .calendar-year-card .calendar-year { gap: 7px; }
   .calendar-year-card .calendar-month { padding: 7px 5px; }
-  .calendar-year-card .month-grid { --day-gap: 2px; --day-gap-half: 1px; }
+  .calendar-year-card .month-grid { --day-gap: 2px; }
   .calendar-year-card .month-day { min-height: 27px; font-size: 10px; }
   .calendar-year-card .weekday { font-size: 10px; }
   .phase-chip { padding: 4px 6px; font-size: 10px; }
@@ -763,7 +768,7 @@ body:has(.day-dialog[open]) { overflow: hidden; }
   .registration-dialog .dialog-heading h2 { font-size: 22px; }
   .registration-months { padding-inline: 8px; gap: 7px; }
   .registration-year .month-card { padding: 7px 5px; }
-  .registration-year .month-grid { --day-gap: 2px; --day-gap-half: 1px; }
+  .registration-year .month-grid { --day-gap: 2px; }
   .registration-year .month-day { min-height: 27px; font-size: 11px; }
   .registration-year .weekday { font-size: 10px; }
   .registration-actions { width: 100%; }

@@ -1,4 +1,4 @@
-import { applyPeriodDayEdits, describeDay, formatDay, formatForecastDate, historyFor, localToday, periodEditLimit, rangeBandClasses, recordedOn, registrationCanAdvance, suggestedPeriodEdits, toDay, toISO, validCycleLength } from "./cycle.js";
+import { applyPeriodDayEdits, calendarMarkerClass, describeDay, formatDay, formatForecastDate, historyFor, localToday, periodEditLimit, recordedOn, registrationCanAdvance, suggestedPeriodEdits, toDay, toISO, validCycleLength } from "./cycle.js";
 import { compareCycles, escapeHtml as escape, journalFields, journalSections, readJournalEntry, reportRows, shortcutFields, shortcutsFor, symptoms } from "./journal.js";
 import { createTogether } from "./together.js";
 import { mountTodayCharts } from "./today-chart.js";
@@ -17,7 +17,6 @@ const defaults = () => ({
 });
 const weekdays = ["Lu", "Ma", "Mi", "Jo", "Vi", "Sâ", "Du"];
 const calendarSteps = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
-const bleedingTypes = new Set(["recorded", "continuation", "forecast-period"]);
 const page = document.querySelector("#page");
 const dialog = document.querySelector("#dialog");
 const status = document.querySelector("#status");
@@ -228,7 +227,7 @@ function ringRange(insights) {
 
 const todayTone = {
   recorded: "recorded", continuation: "estimate", forecast: "estimate", "forecast-period": "estimate",
-  ovulation: "fertility", fertile: "fertility", follicular: "phase", luteal: "gold",
+  ovulation: "ovulation", fertile: "fertility", follicular: "phase", luteal: "gold",
 };
 
 function todayIcon(name) {
@@ -432,26 +431,13 @@ function renderMonthGrid(current, insights, { start, end, offset }, selection = 
         const center = (info?.center || info?.type === "forecast-period" && info.start === info.forecastCenter) && edit == null ? "forecast-center" : "";
         const phase = !selection && info?.phase ? `phase-${info.phase}` : "";
         const fertileOverlay = !selection && info?.fertile && info.type === "fertile" ? "fertile-overlap" : "";
-        const column = (index + offset) % 7;
-        const isBleedingDay = (candidate) => bleedingTypes.has(
-          describeDay(current.periods, insights, candidate, current.preferences.fertility)?.type,
-        );
-        const isFertileDay = (candidate) => describeDay(
-          current.periods, insights, candidate, current.preferences.fertility,
-        )?.fertile;
-        const band = (prefix, active, neighborIsActive) => !selection && active
-          ? rangeBandClasses(
-            prefix, true, neighborIsActive(day - 1), neighborIsActive(day + 1), column,
-            index > 0, index + 1 < end - start,
-          )
-          : "";
-        const bleedingBand = band("bleeding", bleedingTypes.has(info?.type), isBleedingDay);
-        const fertileBand = band("fertile", Boolean(info?.fertile), isFertileDay);
+        const markerClass = selection ? "" : calendarMarkerClass(info?.type);
+        const marker = markerClass ? `<i class="${markerClass}" aria-hidden="true"></i>` : "";
         const markedLabel = day > today ? "Continuare estimată, marcată pentru salvare" : "Zi marcată pentru salvare";
         const dayDescription = edit === true ? markedLabel : edit === false ? "Zi scoasă din selecție" : info?.label;
         const label = [formatDay(day, { dateStyle: "full" }), dayDescription, info?.cycleDay ? `ziua ${info.cycleDay} a ciclului` : "", info?.fertile ? "în fereastra fertilă estimată" : "", matches ? calendarSymptom : hasJournal ? "notiță în jurnal" : ""].filter(Boolean).join(", ");
         const focus = selection ? `tabindex="-1" aria-pressed="${selected}"` : roving ? `tabindex="${day === viewedDay ? 0 : -1}"` : "";
-        return `<button type="button" class="month-day ${type} ${center} ${phase} ${fertileOverlay} ${bleedingBand} ${fertileBand} ${matches ? "symptom-match" : ""}" data-action="${action}" data-day="${day}" ${day === today ? 'aria-current="date"' : ""} ${focus} ${selection && day > selection.limit ? "disabled" : ""} aria-label="${escape(label)}">${index + 1}${hasJournal ? '<i class="dot" aria-hidden="true"></i>' : ""}</button>`;
+        return `<button type="button" class="month-day ${type} ${center} ${phase} ${fertileOverlay} ${matches ? "symptom-match" : ""}" data-action="${action}" data-day="${day}" ${day === today ? 'aria-current="date"' : ""} ${focus} ${selection && day > selection.limit ? "disabled" : ""} aria-label="${escape(label)}"><span class="month-day-number">${index + 1}</span>${marker}${hasJournal ? '<i class="dot" aria-hidden="true"></i>' : ""}</button>`;
       }).join("")}</div>`;
 }
 
