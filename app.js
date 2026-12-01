@@ -486,20 +486,28 @@ function renderCalendar(current, insights) {
   const hasContinuation = current.periods.some(({ start, end }) => (end ?? start) > today &&
     (end ?? start) >= months[0].start && start < months.at(-1).end);
   const hasForecastPeriods = insights.projections.some(({ start, end }) => start < months.at(-1).end && end >= months[0].start);
+  const phaseChips = `<ul class="calendar-phase-chips" aria-label="Fazele ciclului">
+    <li class="phase-chip phase-menstruation"><i aria-hidden="true"></i>Menstruație</li>
+    ${insights.forecast ? '<li class="phase-chip phase-follicular"><i aria-hidden="true"></i>Foliculară</li><li class="phase-chip phase-luteal"><i aria-hidden="true"></i>Luteală</li>' : ""}
+    ${fertility ? '<li class="phase-chip phase-fertile"><i aria-hidden="true"></i>Fereastră fertilă estimată</li><li class="phase-chip phase-ovulation"><i aria-hidden="true"></i>Ovulație estimată</li>' : ""}
+  </ul>`;
   const legend = `<div class="legend"><span><i class="recorded"></i>Menstruație înregistrată</span>${hasForecastPeriods || hasContinuation ? '<span><i class="forecast-period"></i>Menstruație estimată</span>' : ""}${insights.forecast ? '<span><i class="forecast"></i>Interval posibil de început</span><span><i class="follicular"></i>Fază foliculară</span><span><i class="luteal"></i>Fază luteală</span>' : ""}${fertility ? '<span><i class="ovulation"></i>Ovulație estimată</span><span><i class="fertile"></i>Fereastră fertilă estimată (suprapusă)</span>' : ""}${calendarSymptom ? `<span><i class="symptom-key"></i>${calendarSymptom}</span>` : ""}<span class="legend-current"><i></i>Astăzi</span></div>`;
   return `
     ${heading("Calendar")}
     ${renderCalendarForecast(current, insights)}
     <section class="paper ${annual ? "calendar-year-card" : "month-card"}">
-      <div class="month-heading"><button class="arrow" aria-label="${annual ? "Anul anterior" : "Luna anterioară"}" data-action="previous">‹</button><h2>${annual ? year : formatDay(month.start, { month: "long", year: "numeric" })}</h2><button class="arrow" aria-label="${annual ? "Anul următor" : "Luna următoare"}" data-action="next">›</button></div>
-      <div class="calendar-toolbar">
-        <div class="registration-views" role="group" aria-label="Vizualizare calendar">
-          <button type="button" data-action="calendar-month" aria-pressed="${!annual}">Lună</button>
-          <button type="button" data-action="calendar-year" aria-pressed="${annual}">An</button>
+      <div class="calendar-sticky">
+        <div class="month-heading"><button class="arrow" aria-label="${annual ? "Anul anterior" : "Luna anterioară"}" data-action="previous">‹</button><h2>${annual ? year : formatDay(month.start, { month: "long", year: "numeric" })}</h2><button class="arrow" aria-label="${annual ? "Anul următor" : "Luna următoare"}" data-action="next">›</button></div>
+        <div class="calendar-toolbar">
+          <div class="registration-views" role="group" aria-label="Vizualizare calendar">
+            <button type="button" data-action="calendar-month" aria-pressed="${!annual}">Lună</button>
+            <button type="button" data-action="calendar-year" aria-pressed="${annual}">An</button>
+          </div>
+          <label class="field calendar-filter">Simptom<select id="calendar-symptom">
+            <option value="">Fără filtru</option>${symptoms.map((name) => `<option ${name === calendarSymptom ? "selected" : ""}>${name}</option>`).join("")}
+          </select></label>
         </div>
-        <label class="field calendar-filter">Simptom<select id="calendar-symptom">
-          <option value="">Fără filtru</option>${symptoms.map((name) => `<option ${name === calendarSymptom ? "selected" : ""}>${name}</option>`).join("")}
-        </select></label>
+        ${phaseChips}
       </div>
       ${annual ? `<div class="registration-year calendar-year">${months.map((dates) => `<section class="month-card calendar-month" aria-label="${formatDay(dates.start, { month: "long", year: "numeric" })}">
         <h4>${formatDay(dates.start, { month: "long" })}</h4>${renderMonthGrid(current, insights, dates)}</section>`).join("")}</div>` : renderMonthGrid(current, insights, month)}

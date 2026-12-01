@@ -436,6 +436,39 @@ body:has(.registration-dialog[open]) { overflow: hidden; }
 .calendar-toolbar .registration-views { width: min(100%, 200px); margin: 0; }
 .calendar-filter, .comparison-picker { width: min(100%, 190px); }
 .calendar-year { display: grid; gap: 8px; }
+.calendar-year-card .calendar-year { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.calendar-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  margin: -22px -22px 18px;
+  padding: 14px 22px 11px;
+  border-bottom: 1px solid var(--border);
+  border-radius: 15px 15px 0 0;
+  background: var(--paper);
+}
+.calendar-sticky .month-heading { margin-bottom: 11px; }
+.calendar-sticky .calendar-toolbar { margin-bottom: 10px; }
+.calendar-phase-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.phase-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--background);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.3;
+}
+.phase-chip i { width: 7px; height: 7px; flex: 0 0 auto; border-radius: 50%; }
+.phase-menstruation i { background: var(--period-line); }
+.phase-follicular i { background: var(--phase-line); }
+.phase-fertile i { background: var(--fertile-band-line); }
+.phase-ovulation i { background: var(--ovulation-line); }
+.phase-luteal i { background: var(--phase-line); }
 .calendar-month { border: 1px solid var(--border); border-radius: 9px; }
 .calendar-year .month-day { min-height: 33px; }
 .month-day.bleeding-band::after, .month-day.fertile-band::after {
@@ -704,8 +737,15 @@ body:has(.day-dialog[open]) { overflow: hidden; }
   .calendar-forecast { padding: 12px; }
   .calendar-forecast-grid > div:nth-child(2) { padding-left: 10px; }
   .forecast-jump { font-size: 18px; }
+  .calendar-sticky { margin: -15px -15px 14px; padding: 11px 15px 9px; }
   .calendar-toolbar .registration-views, .calendar-filter { width: min(100%, 158px); }
   .calendar-filter input, .calendar-filter select { min-height: 35px; padding: 5px; }
+  .calendar-year-card .calendar-year { gap: 7px; }
+  .calendar-year-card .calendar-month { padding: 7px 5px; }
+  .calendar-year-card .month-grid { --day-gap: 2px; --day-gap-half: 1px; }
+  .calendar-year-card .month-day { min-height: 27px; font-size: 10px; }
+  .calendar-year-card .weekday { font-size: 10px; }
+  .phase-chip { padding: 4px 6px; font-size: 10px; }
   .history-actions { max-width: none; justify-content: flex-start; }
   .item-list li:has(.history-actions) { align-items: flex-start; flex-direction: column; gap: 2px; }
   .comparison-table { width: 100%; table-layout: fixed; }
