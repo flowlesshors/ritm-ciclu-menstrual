@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 const output = join("dist", "pages");
 const files = [
   "app.js",
+  "app-storage.js",
   "cycle.js",
   "index.html",
   "journal.js",

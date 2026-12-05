@@ -302,6 +302,15 @@ test("estimates cycle lengths of 21 and 35 days and widens irregular forecasts",
   assert.equal(irregular.forecast.limited, true);
 });
 
+test("uses the saved cycle and bleeding durations in future estimates", () => {
+  const profile = { usualCycleDays: 32, usualBleedingDays: 6, regularity: "regular" };
+  const insights = historyFor([record("2026-11-15")], toDay("2026-11-20"), profile.usualCycleDays, profile);
+
+  assert.equal(toISO(insights.forecast.center), "2026-12-17");
+  assert.equal(insights.forecast.bleedingDays, 6);
+  assert.equal(insights.projections[0].end - insights.projections[0].start + 1, 6);
+});
+
 test("recalculates from an early or late confirmed start and learns regularity from actual cycles", () => {
   const first = toDay("2027-01-01");
   const baseline = [{ id: "first", start: first, end: first + 3 }];

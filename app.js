@@ -1,4 +1,5 @@
 import { applyPeriodDayEdits, calendarMarkerClass, describeDay, formatDay, formatForecastDate, historyFor, localToday, periodEditLimit, recordedOn, registrationCanAdvance, suggestedPeriodEdits, toDay, toISO, validCycleLength } from "./cycle.js";
+import { readAppData, writeAppData } from "./app-storage.js";
 import { compareCycles, escapeHtml as escape, journalFields, journalSections, readJournalEntry, reportRows, shortcutFields, shortcutsFor, symptoms } from "./journal.js";
 import { createTogether } from "./together.js";
 import { mountTodayCharts } from "./today-chart.js";
@@ -46,36 +47,17 @@ const together = createTogether({
 });
 
 function load() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(key) ?? "null");
-    if (saved && Array.isArray(saved.periods) && saved.journal && saved.preferences) {
-      const base = defaults();
-      return {
-        ...base,
-        ...saved,
-        preferences: {
-          ...base.preferences,
-          ...saved.preferences,
-          reminders: { ...base.preferences.reminders, ...saved.preferences.reminders },
-        },
-      };
-    }
-  } catch {
-    // A first run and unavailable storage both open an empty calendar.
-  }
-  return defaults();
+  return readAppData(key, defaults);
 }
 
 function save(next) {
-  try {
-    localStorage.setItem(key, JSON.stringify(next));
-    data = next;
-    together.sync();
-    return true;
-  } catch {
+  if (!writeAppData(key, next)) {
     announce("Browserul nu a putut salva datele.");
     return false;
   }
+  data = next;
+  together.sync();
+  return true;
 }
 
 function loadTheme() {
