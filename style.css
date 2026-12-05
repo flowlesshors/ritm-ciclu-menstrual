@@ -241,11 +241,12 @@ button:disabled { cursor: default; opacity: .52; filter: none; }
 .arrow { min-width: 37px; min-height: 37px; border: 1px solid var(--border); border-radius: 8px; background: var(--background); font: 26px/1 var(--serif); }
 .month-grid { --day-gap: 5px; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--day-gap); }
 .weekday { padding-bottom: 3px; text-align: center; font-size: 12px; font-weight: 650; color: var(--muted); }
-.month-card, .calendar-year-card {
-  --period-estimate-fill: color-mix(in srgb, var(--period-line) 22%, var(--paper));
-  --follicular-fill: color-mix(in srgb, var(--follicular-bg) 34%, var(--paper));
-  --luteal-fill: color-mix(in srgb, var(--luteal-bg) 38%, var(--paper));
-  --fertile-fill: color-mix(in srgb, var(--fertile-bg) 34%, var(--paper));
+.month-card, .calendar-year-card, .today-calendar {
+  --period-phase-fill: color-mix(in srgb, var(--phase-period) 20%, var(--paper));
+  --follicular-phase-fill: color-mix(in srgb, var(--phase-follicular) 20%, var(--paper));
+  --fertile-phase-fill: color-mix(in srgb, var(--phase-fertile) 20%, var(--paper));
+  --ovulation-phase-fill: color-mix(in srgb, var(--phase-ovulation) 20%, var(--paper));
+  --luteal-phase-fill: color-mix(in srgb, var(--phase-luteal) 20%, var(--paper));
 }
 .month-day {
   position: relative;
@@ -267,25 +268,20 @@ button:disabled { cursor: default; opacity: .52; filter: none; }
 }
 .month-day-number { line-height: 1; font-weight: 660; }
 .month-day-cycle-date { color: currentColor; font-size: 8px; font-weight: 450; line-height: 1; opacity: .76; }
-.month-day.recorded {
-  background: var(--background);
+.month-day:is(.follicular, .phase-follicular) { --day-fill: var(--follicular-phase-fill); }
+.month-day:is(.luteal, .phase-luteal) { --day-fill: var(--luteal-phase-fill); }
+.month-day:is(.fertile, .fertile-overlap) { --day-fill: var(--fertile-phase-fill); }
+.month-day:is(.ovulation, .phase-ovulation) { --day-fill: var(--ovulation-phase-fill); }
+.month-day:is(.recorded, .forecast-period, .continuation) { --day-fill: var(--period-phase-fill); }
+.month-day:is(.follicular, .phase-follicular, .luteal, .phase-luteal, .fertile, .fertile-overlap, .ovulation, .phase-ovulation, .recorded, .forecast-period, .continuation) {
+  background: var(--day-fill);
   color: var(--ink);
-  border-color: var(--border);
 }
-.month-day:is(.forecast-period, .continuation) { --day-fill: var(--period-bg); --day-edge: var(--period-line); }
-.month-day.follicular { --day-fill: var(--follicular-bg); --day-edge: var(--follicular-line); }
-.month-day.fertile { --day-fill: var(--fertile-bg); --day-edge: var(--fertile-line); }
-.month-day.ovulation { --day-fill: var(--ovulation-bg); --day-edge: var(--ovulation-line); }
-.month-day.luteal { --day-fill: var(--luteal-bg); --day-edge: var(--luteal-line); }
 .month-day.elapsed-day {
-  background: var(--background);
-  border-color: var(--border);
   color: var(--ink);
 }
 .month-day.estimated-day {
-  background: var(--background);
   color: var(--ink);
-  border-color: var(--border);
 }
 .calendar-marker { width: 9px; height: 9px; flex: none; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 1px 3px rgb(0 0 0 / 35%); }
 .marker-period { background: var(--phase-period); }
@@ -734,10 +730,6 @@ body:has(.day-dialog[open]) { overflow: hidden; }
   --ink: var(--today-ink);
   --muted: var(--today-muted);
   --border: var(--today-grid);
-  --period-estimate-fill: color-mix(in srgb, var(--today-estimate) 30%, var(--today-surface));
-  --follicular-fill: color-mix(in srgb, var(--follicular-bg) 34%, var(--today-surface));
-  --luteal-fill: color-mix(in srgb, var(--luteal-bg) 38%, var(--today-surface));
-  --fertile-fill: color-mix(in srgb, var(--today-fertility) 30%, var(--today-surface));
 }
 .today-calendar-heading { display: grid; grid-template-columns: 42px 1fr 42px; align-items: center; gap: 10px; margin-bottom: 16px; }
 .today-calendar-heading > div { text-align: center; }
@@ -749,7 +741,7 @@ body:has(.day-dialog[open]) { overflow: hidden; }
 .today-month .weekday { padding-bottom: 5px; color: var(--today-muted); font-size: 11px; }
 .today-month .month-day { font-size: 14px; }
 .today-month .calendar-marker { width: 8px; height: 8px; }
-.today-month .month-day.recorded { background: var(--today-background); color: var(--today-ink); border-color: var(--today-grid); }
+.today-month .month-day.recorded { background: var(--period-phase-fill); color: var(--today-ink); border-color: var(--today-grid); }
 .today-calendar-empty { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; padding: 12px 14px; border: 1px solid var(--today-grid); border-radius: 12px; background: var(--today-surface); color: var(--today-muted); font-size: 13px; }
 .today-calendar-empty > div { display: flex; flex: none; flex-wrap: wrap; gap: 7px; }
 .today-calendar-empty .button { min-height: 36px; font-size: 12px; }
