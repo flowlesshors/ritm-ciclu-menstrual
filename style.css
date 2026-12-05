@@ -499,11 +499,11 @@ body:has(.registration-dialog[open]) { overflow: hidden; }
 .calendar-phase-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; padding: 0; list-style: none; }
 .phase-chip { display: inline-flex; align-items: center; gap: 5px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 99px; background: var(--background); font-size: 12px; }
 .phase-chip i { width: 10px; height: 10px; flex: none; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 1px 3px rgb(0 0 0 / 35%); }
-.phase-menstruation i { background: var(--phase-period); }
-.phase-follicular i { background: var(--phase-follicular); }
-.phase-fertile i { background: var(--phase-fertile); }
-.phase-ovulation i { background: var(--phase-ovulation); }
-.phase-luteal i { background: var(--phase-luteal); }
+.phase-chip.phase-menstruation i { background: var(--phase-period); }
+.phase-chip.phase-follicular i { background: var(--phase-follicular); }
+.phase-chip.phase-fertile i { background: var(--phase-fertile); }
+.phase-chip.phase-ovulation i { background: var(--phase-ovulation); }
+.phase-chip.phase-luteal i { background: var(--phase-luteal); }
 .comparison-picker { width: min(100%, 190px); }
 .calendar-year { display: grid; gap: 8px; }
 .calendar-year-card .calendar-year { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
