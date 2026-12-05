@@ -709,10 +709,19 @@ body:has(.day-dialog[open]) { overflow: hidden; }
   width: 31%;
   height: 31%;
   padding: 5px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  font: inherit;
   overflow: hidden;
   transform: translate(-50%, -50%);
   text-align: center;
-  pointer-events: none;
+  cursor: pointer;
+}
+.planner-center:focus-visible {
+  outline: 2px solid var(--today-accent);
+  outline-offset: 3px;
 }
 .planner-center time { color: var(--today-muted); font-size: clamp(8px, 1.1vw, 11px); text-transform: capitalize; }
 .planner-center strong { font: 650 clamp(14px, 2vw, 20px)/1.1 var(--serif); }

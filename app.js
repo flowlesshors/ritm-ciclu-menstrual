@@ -324,9 +324,9 @@ function renderHomePhaseCalendar(current, insights) {
     </label>`;
   }).join("");
   const monthLabel = formatDay(start, {month:"long", year:"numeric"});
-  const selectedInfo = describeDay(current.periods, insights, viewedDay, current.preferences.fertility);
-  const selectedDate = formatDay(viewedDay, { day: "numeric", month: "long", year: "numeric" });
-  const phaseLabel = calendarPhaseLabel(selectedInfo);
+  const todayInfo = describeDay(current.periods, insights, today, current.preferences.fertility);
+  const todayDate = formatDay(today, { day: "numeric", month: "long", year: "numeric" });
+  const todayPhaseLabel = calendarPhaseLabel(todayInfo);
   const phaseSummary = phases.map((phase, index) => {
     const markedDays = marks[index].flatMap((active, day) => active ? [day + 1] : []);
     const name = current.preferences.phaseNames?.[phase.key] ?? phase.label;
@@ -335,11 +335,11 @@ function renderHomePhaseCalendar(current, insights) {
   return `<section class="phase-planner" aria-label="Calendarul fazelor">
     <h2 class="planner-title">Calendarul ciclului</h2><p class="planner-month">${monthLabel}</p>
     <div class="planner-sheet"><canvas data-today-chart="month-phase-wheel" data-days="${days}" data-today="${today >= start && today < end ? today - start : -1}" data-selected="${viewedDay - start}" data-marks="${marks.map(row=>row.join("")).join(";")}" role="img" aria-label="${escape(monthLabel + ". " + phaseSummary)}"></canvas>
-    <div class="planner-center" aria-live="polite" aria-label="${escape(`${selectedDate}, ${selectedInfo?.cycleDay ? `ziua ${selectedInfo.cycleDay} a ciclului, ` : ""}${phaseLabel}`)}">
-      <time datetime="${toISO(viewedDay)}">${formatDay(viewedDay, { day: "numeric", month: "long" })}</time>
-      <strong>${selectedInfo?.cycleDay ? `Ziua ${selectedInfo.cycleDay}` : "—"}</strong>
-      <span>${phaseLabel}</span>
-    </div>
+    <button class="planner-center" type="button" data-action="home-today" aria-label="${escape(`Revino la astăzi, ${todayDate}${todayInfo?.cycleDay ? `, ziua ${todayInfo.cycleDay} a ciclului` : ""}, ${todayPhaseLabel}`)}" ${viewedDay === today ? 'aria-current="date"' : ""}>
+      <time datetime="${toISO(today)}">${formatDay(today, { day: "numeric", month: "long" })}</time>
+      <strong>${todayInfo?.cycleDay ? `Ziua ${todayInfo.cycleDay}` : "—"}</strong>
+      <span>${todayPhaseLabel}</span>
+    </button>
     ${fields}</div>
   </section>`;
 }
@@ -1271,6 +1271,7 @@ document.addEventListener("click", (event) => {
     "today-reminder-settings": () => { dialog.close(); location.hash = "#setari"; },
     "forecast-history": () => { dialog.close(); location.hash = "#istoric"; },
     "wheel-back": () => updateWheel(Number(page.querySelector('[data-action="wheel-dial"]').dataset.day) - 1, action),
+    "home-today": () => { viewedDay = today; ringDay = today; cycleOffset = 0; rerenderAt(focus); },
     "home-month-prev": () => shiftHomeMonth(-1, focus),
     "home-month-next": () => shiftHomeMonth(1, focus),
     "wheel-next": () => updateWheel(Number(page.querySelector('[data-action="wheel-dial"]').dataset.day) + 1, action),
