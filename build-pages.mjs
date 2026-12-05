@@ -5,6 +5,7 @@ const output = join("dist", "pages");
 const files = [
   "app.js",
   "app-storage.js",
+  "calendar-date.js",
   "cycle.js",
   "index.html",
   "journal.js",

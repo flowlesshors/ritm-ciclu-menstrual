@@ -243,6 +243,7 @@ function drawMonthPhaseWheel(context, width, height, canvas, color) {
   const paper = color("planner-cell");
   const heading = color("planner-heading");
   const todayIndex = Number(canvas.dataset.today);
+  const selectedIndex = Number(canvas.dataset.selected);
   context.lineWidth = 1.15;
   context.strokeStyle = grid;
   context.textAlign = "center"; context.textBaseline = "middle";
@@ -274,20 +275,30 @@ function drawMonthPhaseWheel(context, width, height, canvas, color) {
       sector(outer, outer - thickness, a, a + step);
       const active = row >= 0 && marks[row][day];
       const currentDay = row < 0 && day === todayIndex;
-      context.fillStyle = row < 0 ? (currentDay ? ink : heading) : (active ? color(colors[row]) : paper);
+      const selectedDay = row < 0 && day === selectedIndex;
+      context.fillStyle = row < 0 ? (selectedDay ? color("accent") : currentDay ? ink : heading) : (active ? color(colors[row]) : paper);
       context.fill();
       context.strokeStyle = active && colors[row] === "luteal" && color("luteal-outline") ? color("luteal-outline") : grid;
       context.stroke();
       context.strokeStyle = grid;
       if (row < 0) {
-        context.fillStyle = currentDay ? paper : ink;
-        context.font = `${currentDay ? 750 : 580} 20px system-ui, sans-serif`;
+        context.fillStyle = currentDay || selectedDay ? color("background") : ink;
+        context.font = `${currentDay || selectedDay ? 750 : 580} 20px system-ui, sans-serif`;
         context.fillText(String(day + 1), cx + r * Math.cos(mid), cy + r * Math.sin(mid));
       }
     }
   }
   if (Number.isInteger(todayIndex) && todayIndex >= 0 && todayIndex < days) {
     const startAngle = datesStart + todayIndex * step;
+    const innerRadius = wheelRadius - datesBand - colors.length * phaseBand;
+    sector(wheelRadius, innerRadius, startAngle, startAngle + step);
+    context.lineJoin = "round";
+    context.strokeStyle = ink;
+    context.lineWidth = Math.max(2.6, 1.8 * 660 / width);
+    context.stroke();
+  }
+  if (Number.isInteger(selectedIndex) && selectedIndex >= 0 && selectedIndex < days && selectedIndex !== todayIndex) {
+    const startAngle = datesStart + selectedIndex * step;
     const innerRadius = wheelRadius - datesBand - colors.length * phaseBand;
     sector(wheelRadius, innerRadius, startAngle, startAngle + step);
     context.lineJoin = "round";
