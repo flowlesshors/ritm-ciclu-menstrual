@@ -2,7 +2,7 @@ import { applyPeriodDayEdits, calendarMarkerClass, describeDay, formatDay, forma
 import { readAppData, writeAppData } from "./app-storage.js";
 import { compareCycles, escapeHtml as escape, journalFields, journalSections, readJournalEntry, reportRows, shortcutFields, shortcutsFor, symptoms } from "./journal.js";
 import { createTogether } from "./together.js";
-import { mountTodayCharts } from "./today-chart.js";
+import { mountTodayCharts, phaseLegendLayout } from "./today-chart.js?v=23";
 
 const key = "ritm-web.v1";
 const themeKey = "ritm-web.theme";
@@ -21,7 +21,7 @@ const calendarSteps = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 
 const page = document.querySelector("#page");
 const dialog = document.querySelector("#dialog");
 const status = document.querySelector("#status");
-const sectionTitles = { azi: "Astăzi", calendar: "Calendar", jurnal: "Jurnal", istoric: "Istoric", impreuna: "Împreună", setari: "Setări" };
+const sectionTitles = { azi: "Acasă", calendar: "Calendar", jurnal: "Jurnal", istoric: "Istoric", impreuna: "Împreună", setari: "Setări" };
 const fullDate = { day: "numeric", month: "long", year: "numeric" };
 const compactComparison = matchMedia("(max-width: 620px)");
 const comparisonPage = () => compactComparison.matches ? 7 : 28;
@@ -30,6 +30,9 @@ let data = load();
 let today = localToday();
 let viewedDay = today;
 let calendarView = "month";
+let cycleOffset = 0;
+let homeMonthOffset = 0;
+let homePeriodDraft = null;
 let calendarSymptom = "";
 let journalDay = today;
 let ringDay = today;
@@ -125,6 +128,7 @@ function insightsFor(current) {
 function render() {
   const raw = location.hash.slice(1);
   const section = Object.hasOwn(sectionTitles, raw) ? raw : "azi";
+  if (section !== "azi") homePeriodDraft = null;
   for (const link of document.querySelectorAll(".navigation a")) {
     if (link.hash === `#${section}`) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
@@ -132,7 +136,7 @@ function render() {
   document.title = `${sectionTitles[section]} · Ritm`;
   document.documentElement.dataset.screen = section;
   applyTheme();
-  const current = appData();
+  const current = homePeriodDraft?.edits.size ? periodDraftData(appData(), homePeriodDraft) : appData();
   const insights = insightsFor(current);
   const banner = preview ? '<div class="preview-banner">Exemplu cu date fictive <button type="button" data-action="exit-preview">Înapoi la datele mele</button></div>' : "";
   const views = { azi: renderToday, calendar: renderCalendar, jurnal: renderJournal, istoric: renderHistory, impreuna: () => heading("Împreună") + together.render(), setari: renderSettings };
@@ -141,43 +145,11 @@ function render() {
   checkLocalReminders();
 }
 
-function forecastHint(reason) {
-  const messages = {
-    history: "Înregistrează începutul menstruației pentru a vedea o estimare inițială bazată pe un ciclu orientativ de 28 de zile. O poți personaliza în Setări.",
-    variable: "Verifică ultima înregistrare. Zilele marcate depășesc data centrală calculată.",
-    expired: "Intervalul estimat anterior a trecut. Adaugă o menstruație când o poți înregistra.",
-  };
-  return messages[reason] ?? "";
-}
-
 function forecastRange(from, to) {
   const options = toISO(from).slice(0, 4) === toISO(to).slice(0, 4)
     ? { day: "numeric", month: "short" }
     : { day: "numeric", month: "short", year: "numeric" };
   return `${formatDay(from, options)} – ${formatDay(to, options)}`;
-}
-
-function renderForecast(current, insights) {
-  const { forecast, reason } = insights;
-  if (!forecast) {
-    const status = { history: "Istoric insuficient", variable: "Estimare indisponibilă", expired: "Interval anterior încheiat" };
-    return `<p class="muted">${status[reason]}</p>`;
-  }
-  const daysToRange = forecast.from - today;
-  const remind = current.preferences.reminder && daysToRange >= 0 && daysToRange <= 3;
-  const fertility = current.preferences.fertility ? forecast.fertility : null;
-  const forecastDate = formatForecastDate(forecast.center);
-  return `
-    <button class="forecast-date" type="button" data-action="forecast-basis" aria-label="${forecastDate}. Cum s-a calculat?">${forecastDate}</button>
-    <dl class="forecast-facts">
-      <div><dt>Interval estimat</dt><dd>${forecastRange(forecast.from, forecast.to)}</dd></div>
-      ${fertility ? `<div><dt>Ovulație estimată</dt><dd>${formatDay(fertility.ovulation)}</dd></div>` : ""}
-      ${fertility ? `<div><dt>Fereastră fertilă estimată</dt><dd>${forecastRange(fertility.from, fertility.to)}</dd></div>` : ""}
-      ${remind ? `<div><dt>Începutul intervalului</dt><dd>${daysToRange === 0 ? "Astăzi" : `În ${daysToRange} ${daysToRange === 1 ? "zi" : "zile"}`}</dd></div>` : ""}
-      ${today > forecast.center ? `<div><dt>Întârziere față de data centrală</dt><dd>${today - forecast.center} ${today - forecast.center === 1 ? "zi" : "zile"}</dd></div>` : ""}
-    </dl>
-    ${forecast.assumedCycleLength ? '<p class="forecast-caution">Estimare inițială bazată pe un ciclu orientativ de 28 de zile.</p>' : ""}
-  `;
 }
 
 function showForecast() {
@@ -209,7 +181,7 @@ function ringRange(insights) {
 
 const todayTone = {
   recorded: "recorded", continuation: "estimate", forecast: "estimate", "forecast-period": "estimate",
-  ovulation: "ovulation", fertile: "fertility", follicular: "phase", luteal: "gold",
+  ovulation: "ovulation", fertile: "fertility", follicular: "follicular", luteal: "luteal",
 };
 
 function todayIcon(name) {
@@ -228,35 +200,22 @@ function renderCycleWheel(current, insights) {
   const info = describeDay(current.periods, insights, day, current.preferences.fertility);
   const label = info?.label ?? (range ? day > today ? "Fără estimare" : "De la ultima menstruație" : "Adaugă prima menstruație");
   const date = formatDay(day, { day: "numeric", month: "long" });
-  const phases = {
-    recorded: "Menstruație", continuation: "Menstruație", forecast: "Menstruație", "forecast-period": "Menstruație",
-    ovulation: "Ovulație", fertile: "Fereastră fertilă",
-    follicular: "Fază foliculară", luteal: "Fază luteală",
-  };
-  const forecastDate = insights.forecast ? formatForecastDate(insights.forecast.center) : null;
-  const title = phases[info?.type] || (range ? "Ciclul tău" : "Primul ciclu");
-  const scope = info && info.type !== "recorded" ? " · estimare" : "";
   const tones = Array.from({ length: end - start + 1 }, (_, index) => {
     const event = describeDay(current.periods, insights, start + index, current.preferences.fertility);
     return todayTone[event?.type] ?? "quiet";
   });
-  const content = `<canvas class="today-dial-canvas" data-today-chart="dial" data-tones="${tones.join(",")}" data-selected="${range ? day - start : -1}" aria-hidden="true"></canvas>
-    <span class="wheel-face">
-      <span class="today-kicker">${range ? `Ziua ${day - insights.last.start + 1}${scope}` : "Calendar menstrual"}</span>
-      <strong class="wheel-phase">${title}</strong>
-      ${forecastDate ? `<small>Următoarea menstruație estimată</small><span class="wheel-count">${forecastDate}</span>`
-        : `<small>${range ? "Estimare indisponibilă" : "Când a început menstruația?"}</small>`}
-    </span>`;
+  const content = `<canvas class="today-dial-canvas" data-today-chart="dial" data-tones="${tones.join(",")}" data-start="${range ? start : ""}" data-selected="${range ? day - start : -1}" aria-hidden="true"></canvas>`;
   return `<div class="cycle-wheel" id="cycle-wheel">
-    <div class="wheel-stage">${range ? `<button class="wheel-dial" type="button" data-action="wheel-dial" data-day="${day}" data-start="${start}" data-end="${end}"
-      aria-label="${date}, ${label}. Deschide fișa zilei.">${content}</button>` : `<div class="wheel-dial">${content}</div>`}
-      ${!preview ? `<button class="today-edit" type="button" data-action="${range ? "edit-calendar" : "add-period"}" ${range ? `data-day="${day}"` : ""}>${range ? "Editează zilele" : "Înregistrează ziua"} ${todayIcon("next")}</button>` : ""}
-    </div>
+    <div class="wheel-stage">
+    ${range ? `<button class="wheel-dial" type="button" data-action="wheel-dial" data-day="${day}" data-start="${start}" data-end="${end}"
+      aria-label="${date}, ${label}. Deschide fișa zilei."></button>` : '<div class="wheel-dial"></div>'}
+    ${content}</div>
     ${range ? `<div class="wheel-controls">
       <button type="button" data-action="wheel-back" aria-label="Ziua precedentă" ${day === start ? "disabled" : ""}>${todayIcon("prev")}</button>
       <button type="button" data-action="wheel-today" aria-label="Revino la astăzi" ${day === today ? 'aria-current="date"' : ""}>${date}</button>
       <button type="button" data-action="wheel-next" aria-label="Ziua următoare" ${day === end ? "disabled" : ""}>${todayIcon("next")}</button>
     </div>` : ""}
+    ${!preview ? `<button class="today-edit" type="button" data-action="${range ? "edit-calendar" : "add-period"}" ${range ? `data-day="${day}"` : ""}>${range ? "Editează zilele" : "Înregistrează ziua"} ${todayIcon("next")}</button>` : ""}
     <span class="sr-only" aria-live="polite" id="wheel-announcement"></span>
   </div>`;
 }
@@ -268,7 +227,6 @@ function updateWheel(day, focus) {
   if (!range) return;
   ringDay = Math.max(range.start, Math.min(day, range.end));
   document.querySelector("#cycle-wheel").outerHTML = renderCycleWheel(current, insights);
-  document.querySelector("#today-week").outerHTML = renderTodayWeek(current, insights);
   mountTodayCharts(page);
   const control = page.querySelector(`[data-action="${focus}"]`);
   const dial = page.querySelector('[data-action="wheel-dial"]');
@@ -276,33 +234,14 @@ function updateWheel(day, focus) {
   (control.disabled ? dial : control).focus({ preventScroll: true });
 }
 
-function renderTodayWeek(current, insights) {
-  const selected = wheelDate(insights);
-  const dates = Array.from({ length: 7 }, (_, index) => {
-    const date = selected + index - 3;
-    const info = describeDay(current.periods, insights, date, current.preferences.fertility);
-    return { date, info, tone: todayTone[info?.type] ?? "quiet" };
-  });
-  return `<section class="today-week" id="today-week" aria-labelledby="today-week-title">
-    <div class="today-section-heading"><h2 id="today-week-title">${formatDay(selected, { month: "long", year: "numeric" })}</h2><a href="#calendar">Calendar ${todayIcon("next")}</a></div>
-    <div class="week">${dates.map(({ date, info, tone }) => `
-      <button type="button" class="week-day" data-tone="${tone}" data-action="day" data-day="${date}" ${date === today ? 'aria-current="date"' : ""} 
-        ${date === selected ? 'data-selected="true"' : ""} aria-label="${escape(formatDay(date, { dateStyle: "full" }))}${info ? `, ${info.label}` : ""}">
-        <span>${formatDay(date, { weekday: "short" })}</span><strong>${formatDay(date, { day: "numeric" })}</strong>
-      </button>`).join("")}</div>
-    <figure class="phase-figure"><figcaption>Fazele ciclului <span>schemă orientativă</span></figcaption>
-      <canvas class="today-week-canvas" data-today-chart="phases" aria-hidden="true"></canvas>
-      <ol class="phase-legend"><li>Menstruație</li><li>Foliculară</li><li>Ovulație</li><li>Luteală</li></ol>
-    </figure>
-  </section>`;
-}
-
 function renderToday(current, insights) {
-  const todayInfo = describeDay(current.periods, insights, today, current.preferences.fertility);
-  const daysUntilOvulation = insights.forecast?.fertility?.ovulation - today;
-  const measuredIntervals = insights.intervals.filter(({ length, omitted }) => !omitted && validCycleLength(length)).slice(-6);
-  const regularityLabel = insights.regularity === "regular" ? "Regulat" : insights.regularity === "irregular" ? "Neregulat · incertitudine mai mare" : "Necunoscut";
-  const regularityQualifier = measuredIntervals.length < 2 && insights.regularity !== "unknown" ? " · declarată" : "";
+  const wheel = renderHomePhaseCalendar(current, insights);
+  const date = new Date(toISO(monthDates(today).start));
+  date.setUTCMonth(date.getUTCMonth() + homeMonthOffset);
+  const month = monthDates(toDay(date.toISOString().slice(0, 10)));
+  const monthLabel = formatDay(month.start, { month: "long", year: "numeric" });
+  const selectedPeriodDays = homePeriodDraft ? [...homePeriodDraft.edits.values()].filter(Boolean).length : 0;
+  const removedPeriodDays = homePeriodDraft ? [...homePeriodDraft.edits.values()].filter((marked) => !marked).length : 0;
   return `<div class="today-screen">
     <header class="today-header">
       <button class="today-menu" type="button" data-action="today-menu" aria-label="Deschide meniul">Meniu</button>
@@ -310,38 +249,94 @@ function renderToday(current, insights) {
       <button class="today-alert" type="button" data-action="today-reminders" aria-label="Remindere">${todayIcon("bell")}</button>
     </header>
     <div class="today-content">
-      <section class="today-cycle" aria-label="Ciclul tău">
-        ${renderCycleWheel(current, insights)}
-        ${!insights.last && !preview ? '<button type="button" class="today-demo" data-action="preview">Explorează un exemplu</button>' : ""}
+      ${wheel}
+      <section class="today-calendar" aria-label="Calendar lunar">
+        <div class="today-calendar-heading">
+          <button type="button" class="arrow" data-action="home-month-prev" aria-label="Luna anterioară">‹</button>
+          <div><h2>${monthLabel}</h2></div>
+          <button type="button" class="arrow" data-action="home-month-next" aria-label="Luna următoare">›</button>
+        </div>
+        ${homePeriodDraft ? `<div class="today-calendar-selection"><p>Selectează sau deselectează zilele menstruației. O zi nouă de început marchează automat ${usualBleedingDays(current)} zile. ${selectedPeriodDays ? `${selectedPeriodDays} selectate` : ""}${removedPeriodDays ? ` · ${removedPeriodDays} de scos` : ""}</p><div><button type="button" class="button secondary" data-action="cancel-home-period">Anulează</button><button type="button" class="button primary" data-action="save-home-period" ${homePeriodDraft.edits.size ? "" : "disabled"}>Salvează</button></div></div>` : !insights.last && !preview ? '<div class="today-calendar-empty"><p>Înregistrează prima menstruație pentru a vedea fazele și estimările în calendar.</p><div><button type="button" class="button primary" data-action="add-period">Înregistrează menstruația</button><button type="button" class="button secondary" data-action="preview">Explorează un exemplu</button></div></div>' : ""}
+        <section class="today-month" aria-label="${monthLabel}">${renderMonthGrid(current, insights, month, null, null, { draft: homePeriodDraft })}</section>
+        ${renderTodayCycleStats(current, insights)}
       </section>
-      <div class="today-details">
-        ${renderTodayWeek(current, insights)}
-        ${insights.last ? `<section class="today-forecast" aria-labelledby="today-forecast-title">
-          <h2 id="today-forecast-title">Următoarea menstruație estimată</h2>
-          ${renderForecast(current, insights)}
-        </section>` : ""}
-        ${insights.last ? `<section class="today-metrics paper" aria-label="Rezumatul ciclului">
-          <h2>Rezumatul ciclului</h2>
-          <dl class="forecast-facts">
-            <div><dt>Ziua ciclului</dt><dd>${todayInfo?.cycleDay ? `Ziua ${todayInfo.cycleDay}` : "—"}</dd></div>
-            <div><dt>Faza actuală</dt><dd>${todayInfo?.phaseLabel ?? "Estimare indisponibilă"}${todayInfo && !todayInfo.confirmed ? " · estimată" : ""}</dd></div>
-            <div><dt>Durata medie a ciclului</dt><dd>${insights.typical ?? current.preferences.usualCycleDays ?? 28} zile${insights.typical === null ? " · reper orientativ" : ""}</dd></div>
-            <div><dt>Durata medie a menstruației</dt><dd>${insights.usualBleeding ?? current.preferences.usualBleedingDays ?? "—"}${insights.usualBleeding !== null || current.preferences.usualBleedingDays ? " zile" : ""}</dd></div>
-            <div><dt>Regularitate</dt><dd>${regularityLabel}${regularityQualifier}</dd></div>
-            <div><dt>Zile până la ovulația estimată</dt><dd>${Number.isFinite(daysUntilOvulation) && daysUntilOvulation >= 0 ? daysUntilOvulation : "—"}</dd></div>
-            <div><dt>Fereastra fertilă estimată</dt><dd>${todayInfo?.fertile ? "Include astăzi" : insights.forecast?.fertility ? forecastRange(insights.forecast.fertility.from, insights.forecast.fertility.to) : "Indisponibilă"}</dd></div>
-          </dl>
-        </section>` : ""}
-      </div>
     </div>
   </div>`;
+}
+
+function homePhases(insights, showFertility) {
+  return [
+    { key: "period", label: "Menstruație", color: "recorded", matches: (info) => ["recorded", "continuation", "forecast-period"].includes(info?.type) },
+    { key: "follicular", label: "Fază foliculară", color: "follicular", matches: (info) => info?.phase === "follicular" && !["recorded", "continuation", "forecast-period"].includes(info.type) },
+    { key: "fertile", label: "Perioadă fertilă", color: "fertility", matches: (info) => Boolean(info?.fertile) },
+    { key: "ovulation", label: "Ovulație", color: "ovulation", matches: (info, day) => showFertility && (info?.type === "ovulation" || insights.projections.some((projection) => projection.ovulation === day) || insights.forecast?.fertility?.ovulation === day) },
+    { key: "luteal", label: "Fază luteală", color: "luteal", matches: (info) => info?.phase === "luteal" && !["recorded", "continuation", "forecast-period"].includes(info.type) },
+  ];
+}
+
+function renderHomePhaseCalendar(current, insights) {
+  const { start, end } = monthDates(today);
+  const days = end - start;
+  const phases = homePhases(insights, current.preferences.fertility);
+  const marks = phases.map((phase) => Array.from({ length: days }, (_, index) => {
+    const day = start + index;
+    return phase.matches(describeDay(current.periods, insights, day, current.preferences.fertility), day) ? 1 : 0;
+  }));
+  const fields = phases.map((phase,index) => {
+    const name = current.preferences.phaseNames?.[phase.key] ?? phase.label;
+    const layout = phaseLegendLayout(index);
+    const pathId = `planner-arc-${phase.key}`;
+    return `<label class="planner-label">
+      <svg viewBox="0 0 660 660" aria-hidden="true" focusable="false">
+        <defs><path id="${pathId}" d="${layout.path}"/></defs>
+        <text dy="0.33em"><textPath href="#${pathId}" startOffset="${layout.textStart}">${escape(name)}</textPath></text>
+      </svg>
+      <input class="planner-name" style="left:${layout.x}%;top:${layout.y}%;width:${layout.width}%;--angle:${layout.rotation}deg" aria-label="Denumire pentru ${phase.label}" data-phase-name="${phase.key}" maxlength="50" value="${escape(name)}" ${preview ? "disabled" : ""}>
+    </label>`;
+  }).join("");
+  const monthLabel = formatDay(start, {month:"long", year:"numeric"});
+  const phaseSummary = phases.map((phase, index) => {
+    const markedDays = marks[index].flatMap((active, day) => active ? [day + 1] : []);
+    const name = current.preferences.phaseNames?.[phase.key] ?? phase.label;
+    return `${name}: ${markedDays.join(", ") || "fără zile marcate"}`;
+  }).join(". ");
+  return `<section class="phase-planner" aria-label="Calendarul fazelor">
+    <h2 class="planner-title">Calendarul ciclului</h2><p class="planner-month">${monthLabel}</p>
+    <div class="planner-sheet"><canvas data-today-chart="month-phase-wheel" data-days="${days}" data-today="${today-start}" data-marks="${marks.map(row=>row.join("")).join(";")}" role="img" aria-label="${escape(monthLabel + ". " + phaseSummary)}"></canvas>
+    ${fields}</div>
+  </section>`;
+}
+
+function renderTodayCycleStats(current, insights) {
+  const { forecast } = insights;
+  if (!forecast) return "";
+  const fertility = current.preferences.fertility ? forecast.fertility : null;
+  const todayInfo = describeDay(current.periods, insights, today, current.preferences.fertility);
+  const daysUntilOvulation = fertility?.ovulation - today;
+  const measuredIntervals = insights.intervals.filter(({ length, omitted }) => !omitted && validCycleLength(length)).slice(-6);
+  const regularity = insights.regularity === "regular" ? "Regulat" : insights.regularity === "irregular" ? "Neregulat · incertitudine mai mare" : "Necunoscut";
+  const regularityQualifier = measuredIntervals.length < 2 && insights.regularity !== "unknown" ? " · declarată" : "";
+  return `<section class="today-cycle-stats" aria-label="Estimările următorului ciclu">
+    <h3>Estimările ciclului</h3>
+    <div class="today-stat-grid">
+      <div><span>Următoarea menstruație</span><strong>${formatDay(forecast.center, fullDate)}</strong><small>${forecastRange(forecast.from, forecast.to)}</small></div>
+      <div><span>Ziua ciclului</span><strong>${todayInfo?.cycleDay ? `Ziua ${todayInfo.cycleDay}` : "—"}</strong></div>
+      <div><span>Faza actuală</span><strong>${todayInfo?.phaseLabel ?? "Estimare indisponibilă"}${todayInfo && !todayInfo.confirmed ? " · estimată" : ""}</strong></div>
+      <div><span>Durata medie a ciclului</span><strong>${insights.typical ?? current.preferences.usualCycleDays ?? 28} zile${insights.typical === null ? " · reper orientativ" : ""}</strong></div>
+      <div><span>Durata obișnuită</span><strong>${usualBleedingDays(current)} zile</strong></div>
+      <div><span>Regularitate</span><strong>${regularity}${regularityQualifier}</strong></div>
+      ${fertility ? `<div><span>Ovulație estimată</span><strong>${formatDay(fertility.ovulation, { day: "numeric", month: "long" })}</strong><small>${Number.isFinite(daysUntilOvulation) && daysUntilOvulation >= 0 ? `${daysUntilOvulation} zile până la ovulația estimată` : "Ovulația estimată a trecut"}</small></div>
+      <div><span>Fereastră fertilă estimată</span><strong>${todayInfo?.fertile ? "Include astăzi" : forecastRange(fertility.from, fertility.to)}</strong></div>` : ""}
+    </div>
+    <p class="forecast-caution">Estimările sunt orientative, nu reprezintă un diagnostic și nu trebuie folosite pentru contracepție.</p>
+  </section>`;
 }
 
 function renderDock(section) {
   const item = (route, icon) => `<a href="#${route}" ${section === route ? 'aria-current="page"' : ""} ${route === "jurnal" ? 'data-action="journal-today"' : ""}>${todayIcon(icon)}<span>${sectionTitles[route]}</span></a>`;
   return `<nav class="today-nav" aria-label="Navigare rapidă">
       ${item("azi", "today")}${item("calendar", "calendar")}
-      <button class="today-add" type="button" data-action="add-period" aria-label="Adaugă menstruație" ${preview ? "disabled" : ""}>${todayIcon("add")}</button>
+      <button class="today-add" type="button" data-action="${homePeriodDraft ? "cancel-home-period" : "add-period"}" aria-label="${homePeriodDraft ? "Anulează editarea zilelor menstruației" : "Adaugă menstruație"}" ${preview ? "disabled" : ""}>${homePeriodDraft ? '<span aria-hidden="true">×</span>' : todayIcon("add")}</button>
       ${item("jurnal", "journal")}${item("istoric", "history")}
     </nav>`;
 }
@@ -396,32 +391,86 @@ function monthDates(day = viewedDay) {
   return { start, end: date.valueOf() / 86_400_000, offset: (new Date(toISO(start)).getUTCDay() + 6) % 7 };
 }
 
-function renderMonthGrid(current, insights, { start, end, offset }, selection = null) {
-  const roving = !selection && calendarView === "year";
+function cycleCalendarDates(current, insights, offset = cycleOffset) {
+  const starts = insights.ordered.map(({ start }) => start);
+  const latest = insights.last?.start;
+  if (!Number.isInteger(latest)) return null;
+  const profileLength = current.preferences.usualCycleDays ?? 28;
+  const typicalLength = Math.max(1, Math.round(insights.forecast ? insights.forecast.center - latest : insights.typical ?? profileLength));
+  let start;
+  let nextStart;
+  if (offset < 0) {
+    const index = starts.length - 1 + offset;
+    if (index < 0) return null;
+    start = starts[index];
+    nextStart = starts[index + 1];
+  } else if (offset === 0) {
+    start = latest;
+    nextStart = Number.isFinite(insights.forecast?.center) ? Math.round(insights.forecast.center) : undefined;
+  } else {
+    const projection = insights.projections.find(({ index }) => index === offset);
+    const nextProjection = insights.projections.find(({ index }) => index === offset + 1);
+    start = Number.isFinite(projection?.start) ? Math.round(projection.start) : undefined;
+    nextStart = Number.isFinite(nextProjection?.start) ? Math.round(nextProjection.start) : (start === undefined ? undefined : start + typicalLength);
+  }
+  if (!Number.isInteger(start) || !Number.isInteger(nextStart) || nextStart <= start) return null;
+  return {
+    start,
+    nextStart,
+    end: nextStart + 1,
+    offset: (new Date(toISO(start)).getUTCDay() + 6) % 7,
+    length: nextStart - start,
+  };
+}
+
+function renderMonthGrid(current, insights, { start, end, offset }, selection = null, cycleStart = null, home = null) {
+  const homePeriodDraft = home?.draft;
+  const roving = !home && !selection && calendarView === "year";
+  const homePeriodStart = Boolean(homePeriodDraft);
   return `<div class="month-grid">${weekdays.map((label) => `<span class="weekday">${label}</span>`).join("")}${"<span></span>".repeat(offset)}
       ${Array.from({ length: end - start }, (_, index) => {
         const day = start + index;
+        const cycleDay = Number.isInteger(cycleStart) ? day - cycleStart + 1 : null;
         const info = describeDay(current.periods, insights, day, current.preferences.fertility);
         const entry = current.journal[toISO(day)];
-        const matches = !selection && calendarSymptom && entry?.symptoms?.includes(calendarSymptom);
-        const hasJournal = Boolean(entry && (selection || !calendarSymptom || matches));
-        const action = selection ? "pick-period-day" : "day";
+        const matches = !home && !selection && calendarSymptom && entry?.symptoms?.includes(calendarSymptom);
+        const hasJournal = Boolean(entry && (homePeriodStart || selection || !calendarSymptom || matches));
+        const action = selection ? "pick-period-day" : homePeriodStart ? "pick-home-period" : "day";
         const edit = selection?.edits.get(day);
         const selected = edit ?? (info?.type === "recorded" || info?.type === "continuation");
+        const homeEdit = homePeriodDraft?.edits.get(day);
+        const homeSelected = homeEdit ?? Boolean(recordedOn(current.periods, day));
         const markType = day > today ? "continuation" : "recorded";
-        const type = edit === true ? markType : edit === false ? "unmarked" : info?.type ?? "";
-        const center = (info?.center || info?.type === "forecast-period" && info.start === info.forecastCenter) && edit == null ? "forecast-center" : "";
-        const phase = !selection && info?.phase ? `phase-${info.phase}` : "";
-        const fertileOverlay = !selection && info?.fertile && info.type === "fertile" ? "fertile-overlap" : "";
-        const markerClass = selection ? "" : calendarMarkerClass(info?.type);
+        const type = homePeriodStart && homeEdit !== undefined ? homeEdit ? markType : "unmarked" : edit === true ? markType : edit === false ? "unmarked" : info?.type ?? "";
+        const center = (info?.center || info?.type === "forecast-period" && info.start === info.forecastCenter) && edit == null && homeEdit == null ? "forecast-center" : "";
+        const estimated = Boolean(type && type !== "recorded" && type !== "unmarked");
+        const phase = type === "forecast" ? info.phase : type;
+        const phaseClass = !selection && !homePeriodStart && info?.phase ? `phase-${info.phase}` : "";
+        const fertileOverlay = !selection && !homePeriodStart && info?.fertile && info.type === "fertile" ? "fertile-overlap" : "";
+        const elapsed = day < today && type !== "forecast-period" && type !== "continuation";
+        const estimateClass = estimated ? (elapsed ? "elapsed-day" : "estimated-day") : "";
+        const markerClass = !home && !selection ? calendarMarkerClass(info?.type) : "";
         const marker = markerClass ? `<i class="${markerClass}" aria-hidden="true"></i>` : "";
+        const dateText = cycleDay !== null ? `<span class="month-day-cycle-date" aria-hidden="true">${formatDay(day, { day: "numeric", month: "short" })}</span>` : "";
         const markedLabel = day > today ? "Continuare estimată, marcată pentru salvare" : "Zi marcată pentru salvare";
-        const dayDescription = edit === true ? markedLabel : edit === false ? "Zi scoasă din selecție" : info?.label;
-        const label = [formatDay(day, { dateStyle: "full" }), dayDescription, info?.cycleDay ? `ziua ${info.cycleDay} a ciclului` : "", info?.fertile ? "în fereastra fertilă estimată" : "", matches ? calendarSymptom : hasJournal ? "notiță în jurnal" : ""].filter(Boolean).join(", ");
+        const dayDescription = homePeriodStart ? homeEdit === true ? "Zi de menstruație selectată" : homeEdit === false ? "Zi de menstruație deselectată" : homeSelected ? "Menstruație înregistrată, atinge pentru a deselecta" : "Atinge pentru a selecta ziua ca început al menstruației" : edit === true ? markedLabel : edit === false ? "Zi scoasă din selecție" : info?.label;
+        const possibleStartPhase = info?.type === "forecast" ? `${info.phaseLabel} estimată` : "";
+        const label = [formatDay(day, { dateStyle: "full" }), dayDescription, possibleStartPhase, info?.cycleDay ? `ziua ${info.cycleDay} a ciclului` : "", info?.fertile ? "în fereastra fertilă estimată" : "", matches ? calendarSymptom : hasJournal ? "notiță în jurnal" : ""].filter(Boolean).join(", ");
         const focus = selection ? `tabindex="-1" aria-pressed="${selected}"` : roving ? `tabindex="${day === viewedDay ? 0 : -1}"` : "";
         const selectedDay = !selection && roving && day === viewedDay ? 'data-selected="true"' : "";
-        return `<button type="button" class="month-day ${type} ${center} ${phase} ${fertileOverlay} ${matches ? "symptom-match" : ""}" data-action="${action}" data-day="${day}" ${day === today ? 'aria-current="date"' : ""} ${selectedDay} ${focus} ${selection && day > selection.limit ? "disabled" : ""} aria-label="${escape(label)}"><span class="month-day-number">${index + 1}</span>${marker}${hasJournal ? '<i class="dot" aria-hidden="true"></i>' : ""}</button>`;
+        const disabled = selection && day > selection.limit || homePeriodStart && day > today && homeEdit == null;
+        const pressed = selection ? `aria-pressed="${selected}"` : homePeriodStart ? `aria-pressed="${homeSelected}"` : "";
+        return `<button type="button" class="month-day ${phase} ${phaseClass} ${fertileOverlay} ${center} ${estimateClass} ${matches ? "symptom-match" : ""} ${homePeriodStart ? "home-period-choice" : ""}" data-action="${action}" data-day="${day}" ${day === today ? 'aria-current="date"' : ""} ${selectedDay} ${focus} ${pressed} ${disabled ? "disabled" : ""} aria-label="${escape(label)}"><span class="month-day-number">${cycleDay ?? index + 1}</span>${dateText}${marker}${hasJournal ? '<i class="dot" aria-hidden="true"></i>' : ""}</button>`;
       }).join("")}</div>`;
+}
+
+function forecastHint(reason) {
+  const messages = {
+    history: "Înregistrează începutul menstruației pentru a vedea o estimare inițială bazată pe un ciclu orientativ de 28 de zile. O poți personaliza în Setări.",
+    variable: "Verifică ultima înregistrare. Zilele marcate depășesc data centrală calculată.",
+    expired: "Intervalul estimat anterior a trecut. Adaugă o menstruație când o poți înregistra.",
+  };
+  return messages[reason] ?? "";
 }
 
 function renderCalendarForecast(current, { forecast, reason }) {
@@ -436,10 +485,10 @@ function renderCalendarForecast(current, { forecast, reason }) {
           <p>Durată orientativă ${forecast.bleedingDays} ${forecast.bleedingDays === 1 ? "zi" : "zile"}</p>
         </div>
         <div><p class="eyebrow">Ovulație estimată</p>
-          ${fertility ? `<button class="forecast-jump ovulation-jump" data-action="forecast-day" data-day="${fertility.ovulation}">în jur de ${formatDay(fertility.ovulation, { day: "numeric", month: "long" })}</button>
+          ${fertility ? `<button class="forecast-jump ovulation-jump" type="button" data-action="forecast-day" data-day="${fertility.ovulation}">în jur de ${formatDay(fertility.ovulation, { day: "numeric", month: "long" })}</button>
                 <p>Fereastră fertilă estimată ${forecastRange(fertility.from, fertility.to)}</p>`
             : current.preferences.fertility ? "<p>Istoricul actual nu permite afișarea unei date orientative.</p>"
-              : '<button class="text-action" data-action="show-fertility">Afișează ovulația</button>'}
+              : '<button class="text-action" type="button" data-action="show-fertility">Afișează ovulația</button>'}
         </div>
       </div>
       ${forecast.assumedCycleLength ? '<p class="forecast-caution">Estimare inițială bazată pe un ciclu orientativ de 28 de zile. Datele sunt aproximative și nu trebuie folosite pentru contracepție.</p>' : '<p class="forecast-caution">Estimările sunt orientative și nu trebuie folosite pentru contracepție.</p>'}
@@ -448,41 +497,49 @@ function renderCalendarForecast(current, { forecast, reason }) {
 
 function renderCalendar(current, insights) {
   const month = monthDates();
-  const year = toISO(month.start).slice(0, 4);
   const annual = calendarView === "year";
+  const cycleView = calendarView === "cycle";
+  const cycle = cycleView ? cycleCalendarDates(current, insights) : null;
+  const year = toISO(month.start).slice(0, 4);
   const months = annual ? Array.from({ length: 12 }, (_, index) => monthDates(toDay(`${year}-${String(index + 1).padStart(2, "0")}-01`))) : [month];
+  const dates = cycleView && cycle ? cycle : month;
   const fertility = current.preferences.fertility ? insights.forecast?.fertility : null;
   const hasContinuation = current.periods.some(({ start, end }) => (end ?? start) > today &&
     (end ?? start) >= months[0].start && start < months.at(-1).end);
   const hasForecastPeriods = insights.projections.some(({ start, end }) => start < months.at(-1).end && end >= months[0].start);
+  const canPrevious = !cycleView || !cycle || Boolean(cycleCalendarDates(current, insights, cycleOffset - 1));
+  const canNext = !cycleView || !cycle || Boolean(cycleCalendarDates(current, insights, cycleOffset + 1));
+  const cycleLabel = cycle ? `Ciclu ${formatDay(cycle.start, { day: "numeric", month: "short" })} – ${formatDay(cycle.nextStart, { day: "numeric", month: "short", year: "numeric" })}` : null;
+  const calendarLabel = annual ? year : cycleView && cycleLabel ? cycleLabel : formatDay(month.start, { month: "long", year: "numeric" });
   const phaseChips = `<ul class="calendar-phase-chips" aria-label="Fazele ciclului">
     <li class="phase-chip phase-menstruation"><i aria-hidden="true"></i>Menstruație</li>
     ${insights.forecast ? '<li class="phase-chip phase-follicular"><i aria-hidden="true"></i>Foliculară</li><li class="phase-chip phase-luteal"><i aria-hidden="true"></i>Luteală</li>' : ""}
     ${fertility ? '<li class="phase-chip phase-fertile"><i aria-hidden="true"></i>Fereastră fertilă estimată</li><li class="phase-chip phase-ovulation"><i aria-hidden="true"></i>Ovulație estimată</li>' : ""}
   </ul>`;
-  const legend = `<div class="legend"><span><i class="recorded"></i>Menstruație înregistrată</span>${hasForecastPeriods || hasContinuation ? '<span><i class="forecast-period"></i>Menstruație estimată</span>' : ""}${insights.forecast ? '<span><i class="forecast"></i>Interval posibil de început</span><span><i class="follicular"></i>Fază foliculară</span><span><i class="luteal"></i>Fază luteală</span>' : ""}${fertility ? '<span><i class="ovulation"></i>Ovulație estimată</span><span><i class="fertile"></i>Fereastră fertilă estimată (suprapusă)</span>' : ""}${calendarSymptom ? `<span><i class="symptom-key"></i>${calendarSymptom}</span>` : ""}<span class="legend-current"><i></i>Astăzi</span></div>`;
+  const legend = `<div class="legend"><span><i class="recorded"></i>Menstruație înregistrată</span>${hasForecastPeriods || hasContinuation ? '<span><i class="forecast-period"></i>Menstruație estimată</span>' : ""}${insights.forecast ? '<span><i class="forecast"></i>Interval posibil de început</span><span><i class="follicular"></i>Fază foliculară</span><span><i class="luteal"></i>Fază luteală</span>' : ""}${fertility ? '<span><i class="ovulation"></i>Ovulație estimată</span><span><i class="fertile"></i>Fereastră fertilă estimată</span>' : ""}${calendarSymptom ? `<span><i class="symptom-key"></i>${escape(calendarSymptom)}</span>` : ""}<span class="legend-current"><i></i>Astăzi</span></div>`;
   return `
     ${heading("Calendar")}
     ${renderCalendarForecast(current, insights)}
     <section class="paper ${annual ? "calendar-year-card" : "month-card"}">
       <div class="calendar-sticky">
-        <div class="month-heading"><button class="arrow" aria-label="${annual ? "Anul anterior" : "Luna anterioară"}" data-action="previous">‹</button><h2>${annual ? year : formatDay(month.start, { month: "long", year: "numeric" })}</h2><button class="arrow" aria-label="${annual ? "Anul următor" : "Luna următoare"}" data-action="next">›</button></div>
+        <div class="month-heading"><button class="arrow" aria-label="${annual ? "Anul anterior" : cycleView ? "Ciclul anterior" : "Luna anterioară"}" data-action="previous" ${canPrevious ? "" : "disabled"}>‹</button><h2>${calendarLabel}</h2><button class="arrow" aria-label="${annual ? "Anul următor" : cycleView ? "Ciclul următor" : "Luna următoare"}" data-action="next" ${canNext ? "" : "disabled"}>›</button></div>
         <div class="calendar-toolbar">
-          <div class="registration-views" role="group" aria-label="Vizualizare calendar">
-            <button type="button" data-action="calendar-month" aria-pressed="${!annual}">Lună</button>
+          <div class="registration-views calendar-view-toggle" role="group" aria-label="Vizualizare calendar">
+            <button type="button" data-action="calendar-month" aria-pressed="${!annual && !cycleView}">Lună</button>
+            <button type="button" data-action="calendar-cycle" aria-pressed="${!annual && calendarView === "cycle"}" ${cycleCalendarDates(current, insights) ? "" : "disabled"}>Ciclu</button>
             <button type="button" data-action="calendar-year" aria-pressed="${annual}">An</button>
           </div>
           <label class="field calendar-filter">Simptom<select id="calendar-symptom">
-            <option value="">Fără filtru</option>${symptoms.map((name) => `<option ${name === calendarSymptom ? "selected" : ""}>${name}</option>`).join("")}
+            <option value="">Fără filtru</option>${symptoms.map((name) => `<option ${name === calendarSymptom ? "selected" : ""}>${escape(name)}</option>`).join("")}
           </select></label>
         </div>
         ${phaseChips}
       </div>
       ${annual ? `<div class="registration-year calendar-year">${months.map((dates) => `<section class="month-card calendar-month" aria-label="${formatDay(dates.start, { month: "long", year: "numeric" })}">
-        <h4>${formatDay(dates.start, { month: "long" })}</h4>${renderMonthGrid(current, insights, dates)}</section>`).join("")}</div>` : renderMonthGrid(current, insights, month)}
+        <h4>${formatDay(dates.start, { month: "long" })}</h4>${renderMonthGrid(current, insights, dates)}</section>`).join("")}</div>` : renderMonthGrid(current, insights, dates, null, cycle?.start ?? null)}
       ${legend}
     </section>
-    <div class="calendar-actions">${preview ? "" : '<button class="button primary" data-action="add-period">Înregistrează menstruația</button>'}${!preview && current.periods.length ? '<button class="button secondary" data-action="edit-calendar">Editează zilele</button>' : ""}<button class="text-action" data-action="current-month">${annual ? "Anul curent" : "Luna curentă"}</button></div>
+    <div class="calendar-actions">${preview ? "" : '<button class="button primary" data-action="add-period">Înregistrează menstruația</button>'}${!preview && current.periods.length ? '<button class="button secondary" data-action="edit-calendar">Editează zilele</button>' : ""}<button class="text-action" data-action="current-cycle">${annual ? "Anul curent" : cycleView ? "Ciclul curent" : "Luna curentă"}</button></div>
     ${current.preferences.fertility ? '<p class="muted caveat">Estimările din calendar sunt orientative. Nu le folosi pentru contracepție.</p>' : ""}
   `;
 }
@@ -782,7 +839,7 @@ function openRegistration({ anchor = null, mark = false, edit = false } = {}) {
   if (preview) return;
   const initialDay = anchor ?? (location.hash === "#calendar" ? viewedDay : today);
   const limit = periodEditLimit(data.periods, today, undefined, usualBleedingDays());
-  registration = { day: Math.min(initialDay, limit), mode: "year", edit, suggestedStart: null, edits: new Map(), error: "" };
+  registration = { day: Math.min(initialDay, limit), mode: "month", edit, suggestedStart: null, edits: new Map(), error: "" };
   if (mark && anchor !== null && anchor <= today && !recordedOn(data.periods, anchor)) {
     suggestRegistrationPeriod(anchor);
   }
@@ -804,9 +861,10 @@ function renderRegistration({ reveal = false, focus = "" } = {}) {
   const months = annual
     ? Array.from({ length: 12 }, (_, index) => monthDates(toDay(`${year}-${String(index + 1).padStart(2, "0")}-01`)))
     : [anchorMonth];
-  const insights = insightsFor(data);
+  const draftData = edits.size ? periodDraftData(data, registration) : data;
+  const insights = insightsFor(draftData);
   const instructions = !edit && suggestedStart === null && !edits.size
-    ? "Alege prima zi. Următoarele patru se marchează automat."
+    ? `Alege prima zi. Se marchează automat ${usualBleedingDays(data)} zile de menstruație.`
     : "Atinge fiecare zi pe care vrei s-o adaugi sau s-o scoți.";
   const added = [...edits.values()].filter(Boolean).length;
   const removed = edits.size - added;
@@ -836,7 +894,7 @@ function renderRegistration({ reveal = false, focus = "" } = {}) {
       <div class="registration-months ${annual ? "registration-year" : ""}">
         ${months.map((month) => `<section class="paper month-card" data-month="${month.start}" aria-label="${formatDay(month.start, { month: "long", year: "numeric" })}">
           ${annual ? `<h4>${formatDay(month.start, { month: "long" })}</h4>` : ""}
-          ${renderMonthGrid(data, insights, month, { edits, limit })}
+          ${renderMonthGrid(draftData, insights, month, { edits, limit })}
         </section>`).join("")}
       </div>
     </div>
@@ -891,6 +949,54 @@ function suggestRegistrationPeriod(day) {
   registration.edits = suggestedPeriodEdits(data.periods, day, usualBleedingDays());
 }
 
+function toggleHomePeriodDay(day) {
+  const draft = homePeriodDraft;
+  if (!draft || !Number.isInteger(day) || day > today && !draft.edits.has(day)) return;
+  const actual = Boolean(recordedOn(data.periods, day));
+  const marked = draft.edits.get(day) ?? actual;
+  if (marked) {
+    draft.edits.set(day, false);
+  } else {
+    if (actual) draft.edits.delete(day);
+    else draft.edits.set(day, true);
+    if (!actual && draft.suggestedStart === null) {
+      draft.suggestedStart = day;
+      for (const [suggestedDay, selected] of suggestedPeriodEdits(data.periods, day, usualBleedingDays(data))) {
+        if (!draft.edits.has(suggestedDay)) draft.edits.set(suggestedDay, selected);
+      }
+    }
+  }
+  render();
+}
+
+function periodDraftData(current, { edits, suggestedStart }, persist = false) {
+  let temporaryId = 0;
+  const makeId = () => persist ? crypto.randomUUID() : `draft-${++temporaryId}`;
+  const periods = applyPeriodDayEdits(current.periods, edits, makeId, suggestedStart, usualBleedingDays(current));
+  const previousForecast = persist && insightsFor(current).forecast;
+  const addedPeriod = previousForecast && periods.find(({ id, start }) =>
+    start === suggestedStart && !current.periods.some((period) => period.id === id));
+  const confirmedPeriods = addedPeriod && previousForecast
+    ? periods.map((period) => period.id === addedPeriod.id
+      ? { ...period, previousForecastCenter: previousForecast.center, forecastDifference: period.start - previousForecast.center }
+      : period)
+    : periods;
+  const preferences = current.periods.length === 0
+    ? { ...current.preferences, fertility: true, setupComplete: true }
+    : current.preferences;
+  return { ...current, periods: confirmedPeriods, preferences };
+}
+
+function saveHomePeriodDraft() {
+  if (!homePeriodDraft?.edits.size) return;
+  const { edits, suggestedStart } = homePeriodDraft;
+  if (!save(periodDraftData(load(), homePeriodDraft, true))) return;
+  homePeriodDraft = null;
+  viewedDay = suggestedStart ?? Math.min(...edits.keys());
+  render();
+  announce("Zilele menstruației au fost actualizate. Estimările ciclului au fost recalculate.");
+}
+
 function selectRegistrationDay(day) {
   if (!Number.isInteger(day) || day > periodEditLimit(data.periods, today, registration.suggestedStart, usualBleedingDays())) return;
   const record = recordedOn(data.periods, day);
@@ -937,22 +1043,9 @@ function resetRegistrationSelection() {
 }
 
 function saveRegistration() {
-  const { edits, day, suggestedStart } = registration;
+  const { edits, day } = registration;
   if (!edits.size) return;
-  const current = load();
-  const periods = applyPeriodDayEdits(current.periods, edits, () => crypto.randomUUID(), suggestedStart, usualBleedingDays(current));
-  const previousForecast = insightsFor(current).forecast;
-  const addedPeriod = periods.find(({ id, start: periodStart }) =>
-    periodStart === suggestedStart && !current.periods.some((period) => period.id === id));
-  const confirmedPeriods = addedPeriod && previousForecast
-    ? periods.map((period) => period.id === addedPeriod.id
-      ? { ...period, previousForecastCenter: previousForecast.center, forecastDifference: period.start - previousForecast.center }
-      : period)
-    : periods;
-  const preferences = current.periods.length === 0
-    ? { ...current.preferences, fertility: true, setupComplete: true }
-    : current.preferences;
-  if (!save({ ...current, periods: confirmedPeriods, preferences })) {
+  if (!save(periodDraftData(load(), registration, true))) {
     registration.error = "Browserul nu a putut salva zilele. Încearcă din nou.";
     renderRegistration({ focus: '[data-action="save-period-selection"]' });
     return;
@@ -978,6 +1071,16 @@ function jumpToJournal(day) {
 }
 
 function shiftMonth(amount) {
+  const current = appData();
+  const insights = insightsFor(current);
+  if (calendarView === "cycle" && cycleCalendarDates(current, insights)) {
+    const nextOffset = cycleOffset + amount;
+    if (!cycleCalendarDates(current, insights, nextOffset)) return;
+    cycleOffset = nextOffset;
+    render();
+    page.querySelector(`[data-action="${amount < 0 ? "previous" : "next"}"]`).focus();
+    return;
+  }
   const date = new Date(toISO(monthDates().start));
   date.setUTCMonth(date.getUTCMonth() + (calendarView === "year" ? amount * 12 : amount));
   const next = toDay(date.toISOString().slice(0, 10));
@@ -990,13 +1093,33 @@ function shiftMonth(amount) {
 function jumpToCalendar(day) {
   if (dialog.open) dialog.close();
   viewedDay = day;
-  calendarView = "month";
+  calendarView = "cycle";
+  const current = appData();
+  const insights = insightsFor(current);
+  cycleOffset = cycleOffsetForDay(current, insights, day);
   if (location.hash !== "#calendar") {
     location.hash = "#calendar";
     return;
   }
   render();
   page.querySelector(`.month-day[data-day="${day}"]`)?.focus();
+}
+
+function cycleOffsetForDay(current, insights, day) {
+  const currentRange = cycleCalendarDates(current, insights, 0);
+  if (!currentRange || day < currentRange.start) {
+    for (let offset = -1; offset >= -insights.ordered.length; offset--) {
+      const range = cycleCalendarDates(current, insights, offset);
+      if (range && day >= range.start && day < range.nextStart) return offset;
+    }
+  }
+  if (currentRange && day >= currentRange.nextStart) {
+    for (let offset = 1; offset <= insights.projections.length; offset++) {
+      const range = cycleCalendarDates(current, insights, offset);
+      if (range && day >= range.start && day < range.nextStart) return offset;
+    }
+  }
+  return 0;
 }
 
 function rerenderAt(selector) {
@@ -1050,12 +1173,25 @@ document.addEventListener("click", (event) => {
     },
     "previous": () => shiftMonth(-1),
     "next": () => shiftMonth(1),
-    "current-month": () => { viewedDay = today; render(); },
+    "current-cycle": () => { viewedDay = today; cycleOffset = 0; render(); },
+    "calendar-cycle": () => { calendarView = "cycle"; cycleOffset = 0; rerenderAt(focus); },
     "calendar-month": () => { calendarView = "month"; rerenderAt(focus); },
     "calendar-year": () => { calendarView = "year"; rerenderAt(focus); },
     "journal-today": () => jumpToJournal(today),
     "journal-shortcuts": showShortcuts,
-    "add-period": () => openRegistration({ anchor: control.dataset.day === undefined ? null : day, mark: true }),
+    "add-period": () => {
+      if (!preview && (!location.hash || location.hash === "#azi")) {
+        homePeriodDraft = { edits: new Map(), suggestedStart: null };
+        if (dialog.open) dialog.close();
+        if (control.hasAttribute("data-day")) toggleHomePeriodDay(day);
+        else render();
+        return;
+      }
+      openRegistration({ anchor: control.dataset.day === undefined ? null : day, mark: true });
+    },
+    "cancel-home-period": () => { homePeriodDraft = null; render(); },
+    "pick-home-period": () => toggleHomePeriodDay(day),
+    "save-home-period": saveHomePeriodDraft,
     "edit-calendar": () => openRegistration({ anchor: control.dataset.day === undefined ? null : day, edit: true }),
     "edit-period": () => {
       const record = data.periods.find((period) => period.id === id);
@@ -1069,13 +1205,15 @@ document.addEventListener("click", (event) => {
     "today-reminder-settings": () => { dialog.close(); location.hash = "#setari"; },
     "forecast-history": () => { dialog.close(); location.hash = "#istoric"; },
     "wheel-back": () => updateWheel(Number(page.querySelector('[data-action="wheel-dial"]').dataset.day) - 1, action),
+    "home-month-prev": () => { homeMonthOffset -= 1; rerenderAt(focus); },
+    "home-month-next": () => { homeMonthOffset += 1; rerenderAt(focus); },
     "wheel-next": () => updateWheel(Number(page.querySelector('[data-action="wheel-dial"]').dataset.day) + 1, action),
     "wheel-today": () => updateWheel(today, action),
     "wheel-dial": () => {
       const bounds = control.getBoundingClientRect();
       const x = event.clientX - bounds.left - bounds.width / 2;
       const y = event.clientY - bounds.top - bounds.height / 2;
-      if (!event.detail || Math.hypot(x, y) < bounds.width / 2 - 33) return showDay(day);
+      if (!event.detail || Math.hypot(x, y) < bounds.width * .25) return showDay(day);
       const turn = (Math.atan2(x, -y) / (2 * Math.PI) + 1) % 1;
       const start = Number(control.dataset.start);
       const end = Number(control.dataset.end);
@@ -1237,18 +1375,25 @@ document.addEventListener("submit", async (event) => {
 });
 
 document.addEventListener("change", (event) => {
+  if (event.target.matches("[data-phase-name]")) {
+    const input = event.target;
+    const phaseNames = { ...data.preferences.phaseNames, [input.dataset.phaseName]: input.value.trim() };
+    if (!phaseNames[input.dataset.phaseName]) delete phaseNames[input.dataset.phaseName];
+    if (save({ ...data, preferences: { ...data.preferences, phaseNames } })) render();
+    return;
+  }
   const control = event.target;
   if (control.dataset.action === "registration-start" && registration) {
     setRegistrationStart(control.value);
   } else if (control.form?.id === "report-form") {
     previewReport();
-  } else if (control.id === "calendar-symptom" && (!control.value || symptoms.includes(control.value))) {
-    calendarSymptom = control.value;
-    rerenderAt("#calendar-symptom");
   } else if (control.id === "history-symptom" && symptoms.includes(control.value)) {
     historySymptom = control.value;
     historyOffset = 0;
     rerenderAt("#history-symptom");
+  } else if (control.id === "calendar-symptom" && (!control.value || symptoms.includes(control.value))) {
+    calendarSymptom = control.value;
+    rerenderAt("#calendar-symptom");
   } else if (control.name === "no-symptoms" && control.checked) {
     for (const symptom of control.form.querySelectorAll('[name="symptom"]')) symptom.checked = false;
   } else if (control.name === "symptom" && control.checked) {
@@ -1269,6 +1414,7 @@ document.addEventListener("change", (event) => {
 });
 
 window.addEventListener("hashchange", () => {
+  homeMonthOffset = 0;
   together.acceptLink();
   render();
   window.scrollTo(0, 0);
@@ -1358,5 +1504,4 @@ page.addEventListener("pointerup", (event) => {
 page.addEventListener("pointercancel", () => { calendarSwipeStart = null; });
 applyTheme();
 render();
-showInitialSetup();
 void together.refresh();
