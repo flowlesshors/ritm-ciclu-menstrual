@@ -1,5 +1,14 @@
 import { toDay, toISO } from "./cycle.js";
 
+export function periodCountdownLabel(estimateDay, today) {
+  if (!Number.isInteger(estimateDay) || !Number.isInteger(today)) return null;
+  const difference = estimateDay - today;
+  if (difference === 0) return "astăzi";
+  const days = Math.abs(difference);
+  const duration = `${days} ${days === 1 ? "zi" : "zile"}`;
+  return difference > 0 ? `peste ${duration}` : `întârziere ${duration}`;
+}
+
 export function shiftCalendarDate(day, months) {
   if (!Number.isInteger(day) || !Number.isInteger(months)) return null;
 

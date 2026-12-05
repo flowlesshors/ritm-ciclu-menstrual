@@ -1,5 +1,5 @@
 import { applyPeriodDayEdits, calendarMarkerClass, describeDay, formatDay, formatForecastDate, historyFor, localToday, periodEditLimit, recordedOn, registrationCanAdvance, suggestedPeriodEdits, toDay, toISO, validCycleLength } from "./cycle.js";
-import { shiftCalendarDate } from "./calendar-date.js";
+import { periodCountdownLabel, shiftCalendarDate } from "./calendar-date.js";
 import { readAppData, writeAppData } from "./app-storage.js";
 import { compareCycles, escapeHtml as escape, journalFields, journalSections, readJournalEntry, reportRows, shortcutFields, shortcutsFor, symptoms } from "./journal.js";
 import { createTogether } from "./together.js";
@@ -324,9 +324,10 @@ function renderHomePhaseCalendar(current, insights) {
     </label>`;
   }).join("");
   const monthLabel = formatDay(start, {month:"long", year:"numeric"});
-  const todayInfo = describeDay(current.periods, insights, today, current.preferences.fertility);
+  const estimateDay = insights.forecast?.center;
+  const countdown = periodCountdownLabel(estimateDay, today);
+  const estimatedPeriodDate = Number.isInteger(estimateDay) ? formatDay(estimateDay, fullDate) : null;
   const todayDate = formatDay(today, { day: "numeric", month: "long", year: "numeric" });
-  const todayPhaseLabel = calendarPhaseLabel(todayInfo);
   const phaseSummary = phases.map((phase, index) => {
     const markedDays = marks[index].flatMap((active, day) => active ? [day + 1] : []);
     const name = current.preferences.phaseNames?.[phase.key] ?? phase.label;
@@ -335,10 +336,10 @@ function renderHomePhaseCalendar(current, insights) {
   return `<section class="phase-planner" aria-label="Calendarul fazelor">
     <h2 class="planner-title">Calendarul ciclului</h2><p class="planner-month">${monthLabel}</p>
     <div class="planner-sheet"><canvas data-today-chart="month-phase-wheel" data-days="${days}" data-today="${today >= start && today < end ? today - start : -1}" data-selected="${viewedDay - start}" data-marks="${marks.map(row=>row.join("")).join(";")}" role="img" aria-label="${escape(monthLabel + ". " + phaseSummary)}"></canvas>
-    <button class="planner-center" type="button" data-action="home-today" aria-label="${escape(`Revino la astăzi, ${todayDate}${todayInfo?.cycleDay ? `, ziua ${todayInfo.cycleDay} a ciclului` : ""}, ${todayPhaseLabel}`)}" ${viewedDay === today ? 'aria-current="date"' : ""}>
-      <time datetime="${toISO(today)}">${formatDay(today, { day: "numeric", month: "long" })}</time>
-      <strong>${todayInfo?.cycleDay ? `Ziua ${todayInfo.cycleDay}` : "—"}</strong>
-      <span>${todayPhaseLabel}</span>
+    <button class="planner-center" type="button" data-action="home-today" aria-label="${escape(`Astăzi, ${todayDate}. ${countdown ?? "Estimare indisponibilă"}${estimatedPeriodDate ? `; menstruație estimată ${estimatedPeriodDate}` : ""}. Apasă pentru a reveni la calendarul de astăzi.`)}" ${viewedDay === today ? 'aria-current="date"' : ""}>
+      <time datetime="${toISO(today)}">Astăzi</time>
+      <strong>${countdown ?? "—"}</strong>
+      <span>${estimatedPeriodDate ? `Menstruație estimată · ${formatDay(estimateDay, { day: "numeric", month: "short" })}` : "Estimare indisponibilă"}</span>
     </button>
     ${fields}</div>
   </section>`;

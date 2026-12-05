@@ -1,7 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { toDay } from "./cycle.js";
-import { shiftCalendarDate } from "./calendar-date.js";
+import { periodCountdownLabel, shiftCalendarDate } from "./calendar-date.js";
+
+test("period countdown distinguishes today, upcoming estimates, and delays", () => {
+  const today = toDay("2026-12-06");
+  assert.equal(periodCountdownLabel(today, today), "astăzi");
+  assert.equal(periodCountdownLabel(today + 1, today), "peste 1 zi");
+  assert.equal(periodCountdownLabel(today + 15, today), "peste 15 zile");
+  assert.equal(periodCountdownLabel(today - 1, today), "întârziere 1 zi");
+  assert.equal(periodCountdownLabel(today - 5, today), "întârziere 5 zile");
+  assert.equal(periodCountdownLabel(null, today), null);
+});
 
 test("calendar month navigation preserves the selected day across month and year boundaries", () => {
   const selected = toDay("2026-12-05");
